@@ -86,3 +86,7 @@ python -B unity_objects.py --adb $adb --serial $serial
 本项目与游戏开发商、发行商无关联。请仅在有权测试的环境中使用。运行时实验涉及临时 root 和第三方图形层，可能造成崩溃、兼容性问题或账号风险。空后端只覆盖本次播放器使用的部分 Vulkan 接口，依赖 GPU 读回的逻辑可能失效。
 
 原始快照可能包含账号标识和界面文字。公开实验记录前请检查并移除个人信息、设备标识和凭据。
+
+## 许可证
+
+AzurPromiliaAutoScript 的原创代码采用 [GNU General Public License 第 3 版](LICENSE)（`GPL-3.0-only`）发布。本许可不涵盖游戏客户端、游戏资源或第三方组件。
