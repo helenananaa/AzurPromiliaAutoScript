@@ -6,7 +6,11 @@
 
 [实测报告与数据](lab/vulkan_layer/null-results-20261220/README.md) · [空后端设计](lab/vulkan_layer/null-results-20261220/design.md) · [离线复算](#离线复算) · [早期研究](RESEARCH.md)
 
-> **研究原型** · 目前验证范围为登录、夏露露村待机、状态读取和地图往返。尚未验证战斗、传送、家园任务或长时间无人值守。仓库提供源码、测试及筛选后的观测记录，不含游戏客户端、游戏资源或即装即用的自动化程序。
+> **研究原型** · 已验证登录、夏露露村待机、地图往返、进出家园、读取农田与种子，以及一颗普通金麦从入队到收获领取的全过程。尚未验证战斗、任意传送、所有作物或长时间无人值守。仓库提供源码、测试及筛选后的观测记录，不含游戏客户端、游戏资源或即装即用的自动化程序。
+
+### 家园实验
+
+[家园观察与操作说明](lab/vulkan_layer/FARM.md)记录了如何区分背包种子、小屋排队种子、正在生长的作物和待领产物。实测用游戏内的“存入”和“一键收取”按钮，田间作业由已驻守的奇波完成。默认查询只读，单次操作需明确选择。
 
 ## 资源占用
 
@@ -31,7 +35,7 @@
 使用 Python 3.10 或更高版本，在仓库根目录执行。离线测试只用标准库，无需游戏、ADB、Unity 或 GPU。
 
 ```sh
-python -B -m unittest test_observe test_runtime_views test_unity_objects lab.test_contract lab.render_trial.test_measure lab.vulkan_layer.test_compare_client lab.vulkan_layer.test_compare_null
+python -B -m unittest test_observe test_runtime_views test_unity_objects lab.test_contract lab.render_trial.test_measure lab.vulkan_layer.test_compare_client lab.vulkan_layer.test_compare_null lab.vulkan_layer.test_farm
 ```
 
 复算 4 GiB、12 Hz 对应的一行数据，再对照同配置下的 5 Hz 记录。

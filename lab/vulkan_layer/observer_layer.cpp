@@ -114,6 +114,13 @@ enum SymIndex {
     SYM_ARRAY_LENGTH,
     SYM_STRING_LENGTH,
     SYM_STRING_CHARS,
+#ifdef APAS_HOME_READ
+    SYM_OBJECT_CLASS,
+    SYM_CLASS_NAME,
+    SYM_FIND_FIELD,
+    SYM_BOX_FIELD,
+    SYM_METHOD_FLAGS,
+#endif
     SYM_COUNT
 };
 
@@ -134,6 +141,13 @@ const char *const kAllowlist[SYM_COUNT] = {
     "il2cpp_array_length",
     "il2cpp_string_length",
     "il2cpp_string_chars",
+#ifdef APAS_HOME_READ
+    "il2cpp_object_get_class",
+    "il2cpp_class_get_name",
+    "il2cpp_class_get_field_from_name",
+    "il2cpp_field_get_value_object",
+    "il2cpp_method_get_flags",
+#endif
 };
 
 using DomainGetFn = void *(*)();
@@ -694,7 +708,11 @@ uintptr_t CollectLoadedInstances(void *type_object, void **dest, size_t capacity
 constexpr size_t kButtonScan = 1024;
 constexpr size_t kButtonEmit = 128;
 constexpr size_t kTextScan = 2048;
+#ifdef APAS_HOME_READ
+constexpr size_t kTextEmit = 160;
+#else
 constexpr size_t kTextEmit = 64;
+#endif
 constexpr size_t kGraphicScan = 1024;
 constexpr size_t kGraphicEmit = 48;
 constexpr size_t kMaxSnapshotBytes = 180000;
@@ -723,6 +741,9 @@ void AppendCommonField(std::string &out, void *unity_object, void *transform) {
     AppendTransformPath(out, transform);
 }
 
+#ifdef APAS_HOME_READ
+namespace home_read { void addPoint(std::string&, void*, void*); }
+#endif
 bool BuildSnapshot(unsigned long long frame, std::string &out, SnapshotCounts *counts) {
     if (!ResolveIl2CppSymbols()) {
         PublishStatus("il2cpp_symbols_unavailable");
@@ -932,6 +953,9 @@ bool BuildSnapshot(unsigned long long frame, std::string &out, SnapshotCounts *c
         first = false;
         out.append("{\"name\":");
         AppendCommonField(out, game_object, transform);
+#ifdef APAS_HOME_READ
+        home_read::addPoint(out,text,transform);
+#endif
         out.append(",\"text\":");
         AppendStringObject(out, text_string, 80);
         snprintf(nums, sizeof(nums), ",\"instance_id\":%d,\"active\":%s,\"hierarchy\":true}",
@@ -997,6 +1021,10 @@ bool BuildSnapshot(unsigned long long frame, std::string &out, SnapshotCounts *c
     out.append(nums);
     return true;
 }
+
+#ifdef APAS_HOME_READ
+#include "home_read.inc"
+#endif
 
 void PublishSnapshot(std::string &json) {
     ++g_generation;
@@ -1358,6 +1386,9 @@ VkResult VKAPI_CALL HookQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *p
             static std::string scratch;
             SnapshotCounts counts;
             if (BuildSnapshot(n, scratch, &counts)) {
+#ifdef APAS_HOME_READ
+                home_read::append(scratch);
+#endif
 #ifdef APAS_NULL_TRIAL
                 null_trial::append(scratch);
 #endif
