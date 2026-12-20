@@ -1,0 +1,10 @@
+12-20 21:10:40.072  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=True, cached=Visible, uiCount=0, frame=2296
+12-20 21:10:46.404  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=True, cached=Visible, uiCount=0, frame=2331
+12-20 21:11:30.109  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UITag page=pageBigMap, active=True, count=1, cached=Visible, frame=2710
+12-20 21:11:32.028  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=False, cached=Hidden, uiCount=1, frame=2726
+12-20 21:11:39.091  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UITag page=pageBigMap, active=False, count=0, cached=Hidden, frame=2809
+12-20 21:11:39.111  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=True, cached=Visible, uiCount=0, frame=2809
+12-20 21:12:26.394  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UITag page=pageBigMap, active=True, count=1, cached=Visible, frame=3203
+12-20 21:12:29.174  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=False, cached=Hidden, uiCount=1, frame=3217
+12-20 21:12:36.778  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UITag page=pageBigMap, active=False, count=0, cached=Hidden, frame=3255
+12-20 21:12:36.801  2097  2206 I Unity   : [Important]-[[大世界]]-[SceneVisibility] UIApply active=True, cached=Visible, uiCount=0, frame=3255

@@ -1,0 +1,9 @@
+377.19 1179.20
+Rss:             1935624 kB
+Pss:             1870685 kB
+Pss_Anon:        1745949 kB
+Pss_File:         124417 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    1507868 kB
+SwapFree:        8388604 kB

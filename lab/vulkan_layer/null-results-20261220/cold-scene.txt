@@ -1,0 +1,3 @@
+12-20 21:01:43.388  2104  2214 I Unity   : [Important]-[GameFlowTask]-[GameFlow]: [1219]切换场景流程开始 | 当前是否为加载最大值:True
+12-20 21:01:48.943  2104  2214 I Unity   : [Important]-[[大世界]]-[SceneVisibility] SceneReady scene=unity_charluluvillage_art, cached=Visible, uiCount=0, suspend=0, frame=1251
+12-20 21:02:00.619  2104  2214 I Unity   : [Important]-[GameFlowTask]-[LogTag.FLOW : [GameFlow]][切换场景流程 流程结束] [帧:1282] 总计加载时长:17229ms 切换场景流程完成

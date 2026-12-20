@@ -1,0 +1,72 @@
+271.11 860.78
+Rss:             2663764 kB
+Pss:             2582970 kB
+Pss_Anon:        2415496 kB
+Pss_File:         167163 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    4923668 kB
+SwapFree:        8388604 kB
+275.33 872.69
+Rss:              607308 kB
+Pss:              526518 kB
+Pss_Anon:         359040 kB
+Pss_File:         167167 kB
+Swap:            2056588 kB
+SwapPss:         2056588 kB
+MemAvailable:    4885840 kB
+SwapFree:        6162428 kB
+276.68 876.37
+Rss:              647088 kB
+Pss:              566293 kB
+Pss_Anon:         398820 kB
+Pss_File:         167162 kB
+Swap:            2016844 kB
+SwapPss:         2016844 kB
+MemAvailable:    4918136 kB
+SwapFree:        6169340 kB
+282.81 898.82
+Rss:              694528 kB
+Pss:              613735 kB
+Pss_Anon:         446228 kB
+Pss_File:         167196 kB
+Swap:            1970264 kB
+SwapPss:         1970264 kB
+MemAvailable:    4917840 kB
+SwapFree:        6184188 kB
+287.29 914.09
+Rss:              887568 kB
+Pss:              806681 kB
+Pss_Anon:         638588 kB
+Pss_File:         167783 kB
+Swap:            1790964 kB
+SwapPss:         1790964 kB
+MemAvailable:    4904380 kB
+SwapFree:        6246140 kB
+298.01 952.00
+Rss:              938472 kB
+Pss:              857511 kB
+Pss_Anon:         689120 kB
+Pss_File:         168080 kB
+Swap:            1741512 kB
+SwapPss:         1741512 kB
+MemAvailable:    4904672 kB
+SwapFree:        6273788 kB
+306.71 982.39
+Rss:              942376 kB
+Pss:              860722 kB
+Pss_Anon:         692940 kB
+Pss_File:         167471 kB
+Swap:            1727032 kB
+SwapPss:         1727032 kB
+MemAvailable:    4911492 kB
+SwapFree:        6279932 kB
+325.39 1047.62
+Rss:              966540 kB
+Pss:              884234 kB
+Pss_Anon:         717496 kB
+Pss_File:         166428 kB
+Swap:            1703548 kB
+SwapPss:         1703548 kB
+MemAvailable:    4912760 kB
+SwapFree:        6298108 kB

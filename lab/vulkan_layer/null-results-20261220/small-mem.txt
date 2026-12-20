@@ -1,0 +1,9 @@
+165.68 502.86
+Rss:             2029072 kB
+Pss:             1958794 kB
+Pss_Anon:        1837084 kB
+Pss_File:         121398 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    1438672 kB
+SwapFree:        8388604 kB

@@ -1,0 +1,27 @@
+94.91 292.51
+Rss:             1979732 kB
+Pss:             1823958 kB
+Pss_Anon:        1544366 kB
+Pss_File:         279294 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    5746724 kB
+SwapFree:        8388604 kB
+141.39 416.41
+Rss:             2571628 kB
+Pss:             2497061 kB
+Pss_Anon:        2367093 kB
+Pss_File:         129662 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    4974020 kB
+SwapFree:        8388604 kB
+160.24 471.19
+Rss:             2581908 kB
+Pss:             2507190 kB
+Pss_Anon:        2371849 kB
+Pss_File:         135035 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    4960904 kB
+SwapFree:        8388604 kB

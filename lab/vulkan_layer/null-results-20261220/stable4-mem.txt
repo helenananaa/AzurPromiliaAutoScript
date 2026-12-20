@@ -1,0 +1,9 @@
+400.99 1255.21
+Rss:             1991392 kB
+Pss:             1920618 kB
+Pss_Anon:        1783477 kB
+Pss_File:         136822 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    1468972 kB
+SwapFree:        8388604 kB

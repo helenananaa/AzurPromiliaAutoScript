@@ -1,0 +1,18 @@
+202.49 625.09
+Rss:             2091452 kB
+Pss:             2018681 kB
+Pss_Anon:        1873979 kB
+Pss_File:         144389 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    1395316 kB
+SwapFree:        8388604 kB
+241.59 766.37
+Rss:             2115140 kB
+Pss:             2042588 kB
+Pss_Anon:        1892743 kB
+Pss_File:         149532 kB
+Swap:                  0 kB
+SwapPss:               0 kB
+MemAvailable:    1374468 kB
+SwapFree:        8388604 kB

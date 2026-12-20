@@ -1,0 +1,151 @@
+{
+  "scope": "local_unity_sample_only",
+  "package": "io.local.apas.contract",
+  "date": "2026-12-20",
+  "unity": "2022.3.62f3",
+  "abi": "arm64-v8a",
+  "api": "Vulkan",
+  "development_build": false,
+  "apk_sha256": "85e292630cc840f03e00108b9f25b44875f418f077b3dfb2bd61ee5100605059",
+  "attempt": 2,
+  "summary": {
+    "phases": [
+      "ready",
+      "covered",
+      "disabled",
+      "absent",
+      "recreated"
+    ],
+    "samples": 35,
+    "positions": 35,
+    "median_ms": 57.19,
+    "max_ms": 68.59
+  },
+  "first_sample_in_each_phase": [
+    {
+      "source": "io.local.apas.contract",
+      "scene": "Sample",
+      "label": "Tokens: 7",
+      "top": "SampleButton",
+      "frame": 5,
+      "api": 21,
+      "width": 1280,
+      "height": 720,
+      "count": 1,
+      "quantity": 7,
+      "instance": -128,
+      "active": true,
+      "interactable": true,
+      "hit": true,
+      "center": {
+        "x": 640,
+        "y": 530
+      },
+      "position": {
+        "x": 1.1761358976364136,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "source": "io.local.apas.contract",
+      "scene": "Sample",
+      "label": "Tokens: 8",
+      "top": "Cover",
+      "frame": 29,
+      "api": 21,
+      "width": 1280,
+      "height": 720,
+      "count": 1,
+      "quantity": 8,
+      "instance": -128,
+      "active": true,
+      "interactable": true,
+      "hit": false,
+      "center": {
+        "x": 640,
+        "y": 530
+      },
+      "position": {
+        "x": -1.651278018951416,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "source": "io.local.apas.contract",
+      "scene": "Sample",
+      "label": "Tokens: 8",
+      "top": "SampleButton",
+      "frame": 69,
+      "api": 21,
+      "width": 1280,
+      "height": 720,
+      "count": 1,
+      "quantity": 8,
+      "instance": -128,
+      "active": true,
+      "interactable": false,
+      "hit": true,
+      "center": {
+        "x": 640,
+        "y": 530
+      },
+      "position": {
+        "x": 0.9513227939605713,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "source": "io.local.apas.contract",
+      "scene": "Sample",
+      "label": "",
+      "top": "",
+      "frame": 99,
+      "api": 21,
+      "width": 1280,
+      "height": 720,
+      "count": 0,
+      "quantity": 8,
+      "instance": 0,
+      "active": false,
+      "interactable": false,
+      "hit": false,
+      "center": {
+        "x": 0,
+        "y": 0
+      },
+      "position": {
+        "x": 1.2037231922149658,
+        "y": 0,
+        "z": 0
+      }
+    },
+    {
+      "source": "io.local.apas.contract",
+      "scene": "Sample",
+      "label": "Tokens: 8",
+      "top": "SampleButton",
+      "frame": 129,
+      "api": 21,
+      "width": 1280,
+      "height": 720,
+      "count": 1,
+      "quantity": 8,
+      "instance": -178,
+      "active": true,
+      "interactable": true,
+      "hit": true,
+      "center": {
+        "x": 640,
+        "y": 530
+      },
+      "position": {
+        "x": -1.9533586502075195,
+        "y": 0,
+        "z": 0
+      }
+    }
+  ]
+}
