@@ -118,11 +118,12 @@ class Channel:
 
 
 class ConsoleHub:
-    def __init__(self, instances: list[Instance], *, node: LocalAgent | None = None, demo=False):
+    def __init__(self, instances: list[Instance], *, node: LocalAgent | None = None, demo=False, shared=False):
         bindings = {i.key: i.game for i in instances}
         if not instances or len(bindings) != len(instances):
             raise ValueError("需要唯一的实例标识")
-        if node and bindings != {p.id: p.game for p in node.profiles.values()}:
+        self.shared = shared
+        if node and bindings != {p.id: p.game for p in node.profiles.values() if not shared or p.game == "apas"}:
             raise ValueError("实例和队列不匹配")
         self.mode = "demo" if demo else "readonly"
         self.channels = [Channel(instance, index) for index, instance in enumerate(instances)]
@@ -151,7 +152,7 @@ class ConsoleHub:
             else:
                 result = store.save(command["revision"], command["changes"])
             if plan and any(".Scheduler." in change["path"] for change in command["changes"]):
-                if self.node:
+                if self.node and (not self.shared or self.mode == "demo"):
                     key = channel.instance.key
                     with self.node.synchronized():
                         record = self.node.records[key]
@@ -168,6 +169,8 @@ class ConsoleHub:
             raise IndexError
         with self._lock:
             nodes = [self.node.status()] if self.node else []
+            if nodes and self.shared:
+                nodes[0]["profiles"] = [row for row in nodes[0]["profiles"] if row["game"] == "apas"]
             rows = {row["id"]: row for node in nodes for row in node["profiles"]}
             instances = [ch.observe(rows.get(ch.instance.key)) for ch in self.channels]
             return {

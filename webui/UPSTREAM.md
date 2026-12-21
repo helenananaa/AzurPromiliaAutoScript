@@ -1,5 +1,9 @@
 # 控制台来源和维护边界
 
+本地统一控制台分支已把下列队列、设备选择和命令执行器的历史副本替换为 AutoScriptCore 0.1.0 的兼容导入。旧导入路径仍然有效。依赖哈希见 [requirements-core.txt](../requirements-core.txt)。使用三个同级工作树时，先从 AutoScriptCore 执行 `pwsh -File tools/setup-local.ps1`，再启动 `AutoScript.cmd`。统一宿主在 `/apas/` 挂载这里的前端，独立模式仍可单独启动。
+
+[共享 MuMu 适配](../apas/shared.py)使用原有的单轮生命周期和回执核验，每次获准启动后创建新会话。主机命令行逐个授权编号，观测设置接口不能授予启动或关机权限。以下内容记录首次提取时的来源。
+
 2026-12-21 从 [helenananaa/AzurLaneAutoScript-Headless](https://github.com/helenananaa/AzurLaneAutoScript-Headless) 的本地分支 `codex/alas-agent-queue` 提取，基准为 `d6210e328e38efa72bdffdedce27518ef10285c2`。此提交在本地工作树核对，未假定已推送。保留各贡献者版权，许可文本见 [GPL v3](../LICENSE)。
 
 | APAS 路径 | 基准路径和变更 |

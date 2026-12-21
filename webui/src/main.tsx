@@ -6,7 +6,7 @@ import './styles/console.css'
 import './styles/settings.css'
 
 try {
-  const preference = localStorage.getItem('apas.theme')
+  const preference = localStorage.getItem(location.pathname.startsWith('/apas/') ? 'autoscript.theme' : 'apas.theme')
   const dark = preference ? preference === 'modern-dark' : matchMedia('(prefers-color-scheme: dark)').matches
   document.documentElement.dataset.theme = dark ? 'modern-dark' : 'modern-light'
 } catch {

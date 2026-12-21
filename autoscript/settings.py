@@ -135,7 +135,7 @@ class SettingsStore:
     def __init__(self, schema: Schema, path: Path | None = None):
         self.schema = schema
         self.path = path
-        self.revision = secrets.token_urlsafe(18)
+        self.revision = "r_" + secrets.token_urlsafe(18)
         self.values = schema.defaults
         self._saved = self._read()
         if self._saved is not None:
@@ -184,5 +184,5 @@ class SettingsStore:
                 raise ConsoleError("保存失败，请检查目录权限或其他服务占用") from None
             self._saved = updated
         self.values = updated
-        self.revision = secrets.token_urlsafe(18)
+        self.revision = "r_" + secrets.token_urlsafe(18)
         return {"message": "观测设置已保存", "revision": self.revision}

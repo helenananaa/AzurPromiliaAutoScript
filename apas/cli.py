@@ -28,7 +28,7 @@ def queue_lines(packet):
     if not packet["nodes"]:
         return ["当前仅观测，未加入队列"]
     node = packet["nodes"][0]
-    lines = [f"模拟槽位 {node['used']}/{node['slots']}"]
+    lines = [f"本机槽位 {node['used']}/{node['slots']}"]
     for i in packet["instances"]:
         row = next(r for r in node["profiles"] if r["id"] == i["key"])
         suffix = ""
@@ -163,6 +163,7 @@ def main(argv=None):
     )
     parser.add_argument("changes", nargs="*", help="设置路径=值")
     parser.add_argument("--connect", type=int, default=25560, metavar="PORT")
+    parser.add_argument("--shared", action="store_true", help="使用统一后台的 APAS 接口")
     parser.add_argument("-i", "--instance", type=int, default=1)
     parser.add_argument("--json", action="store_true", help="输出 JSON，跟随模式每行一条")
     parser.add_argument("--follow", action="store_true", help="持续读取日志")
@@ -183,7 +184,7 @@ def main(argv=None):
         print(json.dumps(data, ensure_ascii=False) if args.json else "\n".join(lines), flush=True)
 
     try:
-        client = Client(args.connect).connect()
+        client = Client(args.connect, shared=args.shared).connect()
         check(0 <= index < len(client.labels), "实例序号超出范围")
         if cmd in ("settings", "set"):
             doc = client.document(index)

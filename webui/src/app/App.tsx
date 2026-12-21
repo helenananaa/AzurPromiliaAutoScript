@@ -62,7 +62,7 @@ function Queue({ packet }: { packet: Packet }) {
           槽位 {node.used} / {node.slots}
         </b>
       </div>
-      <p>演示使用模拟驱动，槽位会自动交接。家园样例保持不变。</p>
+      <p>{location.pathname.startsWith('/apas/') ? '本页列出星原实例。全部游戏及共享槽位请查看本机总览。' : '演示使用模拟驱动，槽位会自动交接。家园样例保持不变。'}</p>
       <div className="scroll">
         <table className="queue">
           <thead>
@@ -235,12 +235,14 @@ export function App() {
   return (
     <>
       <header>
-        <Link className="brand" to="/i/0/overview">
+        {location.pathname.startsWith('/apas/') ? (
+          <a href="/" className="brand" aria-label="返回本机总览" style={{fontSize: 15}}>← 总览 · APAS</a>
+        ) : <Link className="brand" to="/i/0/overview">
           <i>
             <Sprout size={23} />
           </i>
           APAS
-        </Link>
+        </Link>}
         <InstanceTabs instances={packet.instances} />
         <span className="source">
           <Eye size={15} />
@@ -254,7 +256,7 @@ export function App() {
             setDark(!dark)
             document.documentElement.dataset.theme = theme
             try {
-              localStorage.setItem('apas.theme', theme)
+              localStorage.setItem(location.pathname.startsWith('/apas/') ? 'autoscript.theme' : 'apas.theme', theme)
             } catch {
               /* optional preference */
             }

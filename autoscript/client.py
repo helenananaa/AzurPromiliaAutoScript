@@ -10,9 +10,10 @@ from .files import ConsoleError, check
 
 
 class Client:
-    def __init__(self, port: int):
+    def __init__(self, port: int, *, shared=False):
         check(1 <= port <= 65535, "控制台端口无效")
         self.port = port
+        self.prefix = "/apas" if shared else ""
         self.session = ""
 
     def request(self, path: str, command=None):
@@ -23,7 +24,7 @@ class Client:
                 headers.update({"Content-Type": "application/json", "X-Console-Session": self.session})
             connection.request(
                 "POST" if command else "GET",
-                "/api/" + path,
+                self.prefix + "/api/" + path,
                 json.dumps(command) if command else None,
                 headers,
             )
