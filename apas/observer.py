@@ -29,6 +29,29 @@ def _name(value):
     return value[:48] if isinstance(value, str) and value.strip() else None
 
 
+def economy_view(raw):
+    """Keep only bounded numeric aggregates. Old captures have no economy data."""
+    if not isinstance(raw, dict) or raw.get("complete") is not True:
+        return None
+    result = {}
+    for key, width, cap in (("tech", 2, 32), ("stock", 2, 160), ("stations", 4, 64)):
+        rows = raw.get(key)
+        if not isinstance(rows, list) or len(rows) > cap:
+            return None
+        result[key] = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) != width or not integer(row[0]):
+                return None
+            if any(n is not None and (not integer(n) or n > 2**31-1) for n in row):
+                return None
+            if key == "stock" and not integer(row[1]):
+                return None
+            result[key].append(list(row))
+    for key in ("level", "food"):
+        result[key] = _number(raw.get(key))
+    return result
+
+
 def project(farm):
     """Whitelist display fields, never copy raw UI, device IDs or observer data."""
     summary = show(farm)
@@ -37,7 +60,9 @@ def project(farm):
     plots = []
     for field in sorted(fields, key=lambda b: (b["block"], b["grid"])):
         row = crops.get(field["slot"])
-        plot = {"block": field["block"], "grid": field["grid"], "crop": None}
+        plot = {"block": field["block"], "grid": field["grid"], "crop": None,
+                "kind": field["kind"], "available": field.get("status", 1) == 1
+                and field.get("worker", 0) == 0 and not field["crop"].get("mainSlot")}
         if row:
             plot["crop"] = {
                 "name": _name(row["name"]),
@@ -67,6 +92,8 @@ def project(farm):
 
     return {
         "at": summary["at"],
+        "server": farm["server"],
+        "economy": economy_view(farm.get("economy")),
         "plots": plots,
         "stock": stock,
         "queue": stacks("queue"),

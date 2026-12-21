@@ -219,6 +219,64 @@ std::string buildings(Obj store,Obj worker,std::string& counts) {
     }
     return out+"]";
 }
+// Only fixed recipe inputs and their counts. Never export individual item or pet GUIDs.
+std::string economy(Obj store, Obj bag) {
+    std::string out="{\"level\":"+val(number(get(get(store,"get_LevelModule"),"GetCurHomeLevel")));
+    auto dining=get(store,"get_satietyModule");
+    int32_t group=1001;
+    auto table=get(dining,"GetBuildingByGroupType",&group);
+    out+=prop("food",is(table,"HomeBuildSatiety") ? num(table,"foodValue") : -1);
+    out+=",\"stock\":[";
+    bool ok=true, first=true;
+    auto count=[&](int32_t id) {
+        auto n=number(get(bag,"getItemNum",&id));
+        if (n<0) ok=false;
+        if (n<=0) return;
+        if (!first) out+=",";
+        first=false;
+        out+="["+val(id)+","+val(n)+"]";
+    };
+    for(int i=1;i<=5;i++) {
+        for(int j=1;j<=10;j++) count(400000+j*100+i);
+        for(int j=1;j<=6;j++) count(1400000+j*100+i);
+        count(9002900+i);
+    }
+    for(int id:{300000,300001,301000,301001,302001,302002,302011,302012,302013,
+                302019,302020,302023,302024,302025,302026,303000,303001,303004,
+                303007,306000,306002,306004,308000,308003,308009,308010,313001,
+                313002,314001,314002,314003,350000,350001,350006,351000,351001,
+                353000,353002,353005,353006,353016,360004,360005}) count(id);
+    out+="],\"complete\":"+std::string(ok?"true":"false")+",\"tech\":[";
+    static auto techClass=type("Lens.Gameplay.UI","TechnologyStore");
+    auto tech=read(techClass,nullptr,"GetStore");
+    first=true;
+    for(int32_t id:{11005,11010,11020,11025,11030,11045,22005,22010,22015,22020,
+                    22025,22030,22035,22040,10024,10107,20090,22050}) {
+        auto n=number(get(tech,"getCurTechnologyLevelById",&id));
+        if (!first) out+=",";
+        first=false;
+        out+="["+val(id)+","+val(n)+"]";
+    }
+    out+="],\"stations\":[";
+    first=true;
+    for(int32_t id:{2,7,8,9,10}) {
+        auto ids=get(store,"GetAllBuildGuidByBuildType",&id);
+        auto n=number(get(ids,"get_Count"));
+        if (n>24) return "null";
+        for(int32_t j=0;j<n;j++) {
+            auto key=number(get(ids,"get_Item",&j));
+            if (key<=0 || key>INT32_MAX) continue;
+            int32_t arg=int32_t(key);
+            auto b=get(store,"GetBuildData",&arg);
+            if (!is(b,"HomeBuildData")) continue;
+            if (!first) out+=",";
+            first=false;
+            out+="["+val(num(b,"buildId"))+","+val(number(get(field(b,"products"),"get_Count")))
+                +","+val(assigned(b,"petGuid"))+","+val(num(b,"status"))+"]";
+        }
+    }
+    return out+"]}";
+}
 void append(std::string& json) {
     // Avoid entering store getters during startup and login.
     if (json.find("/pageMainCity")==std::string::npos &&
@@ -247,6 +305,7 @@ void append(std::string& json) {
         std::string counts;
         auto rows=buildings(store,inHome==1 ? get(home,"get_CropModule") : nullptr,counts);
         out+=counts+",\"buildings\":"+rows;
+        if (inHome==1 && is(bag,"BagManager")) out+=",\"economy\":"+economy(store,bag);
     }
     int32_t kind=310;
     out+=",\"bag\":"+items(get(bag,"GetItemListByBgItemType",&kind),true,table)+"}";

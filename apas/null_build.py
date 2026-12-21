@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "lab/vulkan_layer"
 NAME = "libVkLayer_apas_observer.so"
 # Lock the exact tested build, not any similarly named shared object.
-DIGEST = "e6f6990098e48c5cda700742915a6ea1601b48c9c342853e96f79b1ea8450f5c"
+DIGEST = "ad1d7bd013d012027fe4eff957cf6b86ef6360cf95301ffec7bb41c306bd0071"
 
 
 ARTIFACT = ROOT / ".apas-null.local" / DIGEST / NAME
