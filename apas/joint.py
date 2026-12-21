@@ -8,7 +8,7 @@ from urllib.request import urlopen
 
 from autoscript.files import ConsoleError, check
 from .garden import SEEDS, Strategy, decide, seed_name
-from .joint_assets import SITE, assets, solve
+from .joint_assets import SITE, assets, local_assets, solve
 
 TZ = timezone(timedelta(hours=8))
 
@@ -54,12 +54,14 @@ def staffing(stations, profiles, score):
     return slots, empty, people, species
 
 
-def solve_home(farm, values):
+def solve_home(farm, values, *, offline=False):
     check(farm and farm.get("economy"), "缺少生产观测，请进入家园并使用新版观察器")
     eco = farm["economy"]
     check(eco["level"] and eco["level"] > 0, "家园等级未知")
     check(eco["stations"], "未核实加工建筑，暂不生成联合建议")
-    data = assets()
+    check(not offline or values["HomeProduction.Joint.Price"] != "market",
+          "共享宿主不请求今日行情，请选择基础价或等涨价试算")
+    data = local_assets() if offline else assets()
     meta, book = data["farm"], data["recipes"]
     rule = Strategy.read(values)
     opts = {k.split(".")[-1]: v for k, v in values.items() if k.startswith("HomeProduction.Joint.")}
@@ -180,7 +182,7 @@ def solve_home(farm, values):
                     homeCollectionData={}, goal={"type":"coin-joint"}, costs=costs,
                     manualPlayerLevel=max([1] + [r["requiredPlayerLevel"] for r in bonuses]),
                     unlockedTechIds=[r["id"] for r in bonuses])
-    result = solve(snapshot)
+    result = solve(snapshot, data=data)
     check(result.get("objective") == "inventory-window-net", "联合规划模型不匹配")
     plan = result["allocation"]
     if score:

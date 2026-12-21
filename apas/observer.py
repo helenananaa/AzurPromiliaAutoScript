@@ -16,6 +16,8 @@ from lab.vulkan_layer.farm import Reader, inspect_model, integer, same_session, 
 
 from .tasks import FarmChanges
 
+EXPIRED = "家园快照已过期，等待重新核验"
+
 
 def _number(value):
     return value if integer(value) else None
@@ -194,7 +196,7 @@ class LiveInstance:
     def snapshot(self):
         with self._lock:
             if self._view.status == "running" and self._clock() - self._started >= self.ttl:
-                return Snapshot("unknown", "家园快照已过期，等待重新核验")
+                return Snapshot("unknown", EXPIRED)
             return self._view
 
     def _run(self):

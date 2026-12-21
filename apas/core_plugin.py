@@ -43,7 +43,15 @@ def observe(args, stack):
         raise AgentError("请核对 APAS 设备或离线快照") from None
 
 
-def console(hub, index):
+def native_changes(changes):
+    # Native APAS stores checked, canonical decimal strings. bool subclasses int.
+    return [
+        {"path": c["path"], "value": str(c["value"]) if type(c["value"]) is int else c["value"]}
+        for c in changes
+    ]
+
+
+def console(hub, index, *, readonly=False, legacy_sections=True):
     channel = hub.channels[index]
 
     def read():
@@ -71,6 +79,8 @@ def console(hub, index):
                 ["已成熟", ripe],
                 ["背包种子", sum(s["quantity"] for s in stock)],
             ]
+            if not legacy_sections:
+                return data
             tiles = []
             for plot in plots:
                 crop = plot["crop"]
@@ -129,29 +139,29 @@ def console(hub, index):
         return doc
 
     def save(revision, changes):
-        # Native APAS stores checked, canonical decimal strings.
-        native = [
-            {"path": c["path"], "value": str(c["value"]) if type(c["value"]) is int else c["value"]}
-            for c in changes
-        ]
-        return hub.config(index, {"revision": revision, "changes": native})["message"]
+        return hub.config(index, {"revision": revision, "changes": native_changes(changes)})["message"]
 
     return Console(
         channel.instance.label,
         read,
         describe if channel.settings else None,
-        save if channel.settings else None,
+        save if channel.settings and not readonly else None,
         current,
         observed,
     )
 
 
-def bind(node, keys, views, demo, settings):
+def make_hub(node, keys, views, demo, settings, *, explicit_preview=False):
     views = views or [node.drivers[k].instance for k in keys]
     if node is not None:
         by_key = {view.key: view for view in views}
         views = [by_key[k] for k in keys]
-    hub = configure(ConsoleHub(views, node=node, demo=demo, shared=True), settings)
+    return configure(ConsoleHub(views, node=node, demo=demo, shared=True), settings,
+                     explicit_preview=explicit_preview)
+
+
+def bind(node, keys, views, demo, settings):
+    hub = make_hub(node, keys, views, demo, settings)
     return Group({k: console(hub, i) for i, k in enumerate(keys)}, hub, server)
 
 

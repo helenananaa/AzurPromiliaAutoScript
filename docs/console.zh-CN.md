@@ -1,6 +1,6 @@
 # APAS 家园控制台
 
-APAS 可以独立运行，也可以作为 [AutoScriptCore 插件](#作为-autoscriptcore-插件运行)使用。统一工作台与 APAS 专属页面共用同一份实例设置，插件模式只预演种地。
+APAS 可以独立运行，也可以作为 [AutoScriptCore 插件](#作为-autoscriptcore-插件运行)使用。插件模式只预演种地。SDK v2 由宿主渲染结构化页面，v1 保留专属页面。
 
 同一后台支持 WebUI、终端和 CLI。调度、配置和运行记录按模拟器实例隔离。[普通连接](mumu.zh-CN.md)仅观测状态。[空渲染会话](null-render.zh-CN.md)可按目标导航。额外启用本机收播权限后，调度器可通过游戏原有按钮领取和投种。网页和设置文件不能请求启动模拟器、关机或切换账号。
 
@@ -20,6 +20,44 @@ npm run build --prefix webui
 以后可双击 [APAS.cmd](../APAS.cmd) 启动演示，或把一份家园 JSON 拖到它上面。修改前端源码后需重新构建。默认地址为 [127.0.0.1:25560](http://127.0.0.1:25560/)。端口占用时在命令行加 `--port 25561`。关闭网页后服务继续运行，回到终端按 Ctrl+C 结束。
 
 ## 作为 AutoScriptCore 插件运行
+
+### SDK v2.0.0 共享工作台
+
+在已配置的 AutoScriptCore 宿主使用 `--demo --sdk-v2 apas` 选择 [v2 入口](../apas/core_plugin_v2.py)。游戏 ID 仍为 `apas`。去掉 `--sdk-v2 apas` 恢复 v1。v2 不需要构建 APAS 网页，不挂载专属服务、终端或控制回调。宿主负责页面渲染、设备生命周期和队列操作。
+
+| 页面 | 数据与操作 |
+| --- | --- |
+| `home` | 按区块和格号查看地块、成熟标记、浇水、驻守、排队和待领。隐藏空地不会改变资源卡总数。 |
+| `inventory` | 显示各堆种子，按物品号合计后标记低库存。生产库存、科技和设施只展示已观测数据。 |
+| `planner` | 刷新只读当前条件和手动估算。显式试算使用同一配置版本上的草稿，返回预计售额、下一批种子、加工批次、建议销售和口粮需求。预计售额包含已有库存价值。 |
+| `device` | 查看稳定的设备别名、数据来源、快照时间、观测状态及可用权限。静态样本不随时间更新。 |
+
+共享宿主只使用本地已校验的[规划资源](joint.zh-CN.md#安装与数据)，需要 Node.js 22.13 以上及 `.apas-joint.local` 中的五份固定资源。宿主不会下载文件或请求行情。缺资源、设备快照过期、缺少生产数据或选择今日行情时，试算返回带原因的 `unavailable` 页面。定时任务选择联合模式时仅提示手动试算。独立客户端的获取资源和定时求解方式保持原样。
+
+观测模式可以试算，没有保存和控制回调。托管家园实例按设备绑定和宿主账号独立保存 v2 设置与任务记录，首次使用默认暂停，不读取独立收播会话的开关。宿主账号是配置标识，无法识别游戏内临时换号。仅托管前台时没有家园配置或试算入口。v2 各模式均不能通过表单授权收播。
+
+#### 独立离线验收
+
+使用冻结标签 `host-sdk-v2.0.0`（`3078780`）和已配置的共享 Python，在 APAS 根目录执行。下面按本机工作树布局填写。公共脚本从 Core 的 `AutoScript.python.local` 读取解释器。
+
+```powershell
+pwsh -File D:\projects\AutoScriptCore\tools\test-plugin-v2.ps1 -Game apas -ClientRoot .
+pwsh -NoProfile -Command {
+    $core = 'D:\projects\AutoScriptCore'
+    $py = '..\.venv\Scripts\python.exe'
+    $env:PYTHONPATH = "$core;$PWD"
+    $env:PYTHONDONTWRITEBYTECODE = '1'
+    $env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = '1'
+    $env:PYTEST_ADDOPTS = ''
+    $env:PYTHONUTF8 = '1'
+    & $py "$HOME\.codex\run-pytest.py" -q -p no:cacheprovider --import-mode=importlib
+    exit $LASTEXITCODE
+}
+```
+
+需要同时确认 `tests/test_core_plugin_v2.py` 的两项真实求解测试已执行。缺少本地缓存时这两项跳过，公共契约仍可验收降级路径。固定空田样本在默认 8 小时、批量 3 颗时应得到预计售额 13,875 币、下一批普通金麦 3 颗。测试只使用合成数据。
+
+### API v1 兼容入口
 
 [内置插件入口](../apas/core_plugin.py) 导出 API v1 的 `plugin`，由宿主按 `apas` 注册。核心管理共享槽位、实例切换和公共页面。APAS 负责家园数据、参数校验、调度与专属前端。宿主挂载 `/apas/` 时，专属页使用自己的接口、会话和 WebSocket，并复用公共工作台的实例、任务计划和设置版本。
 

@@ -63,14 +63,19 @@ def schema(device: bool, scheduled=False, live=False, offline=False):
 
 
 class HomeSettings(SettingsStore):
+    explicit_preview = False
+
     @staticmethod
-    def preview(snapshot, values):
+    def preview(snapshot, values, *, offline=False):
         from .joint import solve_home
         if "HomeProduction.SeedBudget.Batch" in values:
             values = schema(False, True).defaults | values
             for key in ("Batch", "Reserve"):
                 values["AutoFarm.Strategy."+key] = values["HomeProduction.SeedBudget."+key]
-        return solve_home(snapshot.payload.get("farm"), values)
+        farm = snapshot.payload.get("farm")
+        if offline:
+            return solve_home(farm, values, offline=True)
+        return solve_home(farm, values)
 
     def describe(self):
         doc = super().describe()
@@ -84,12 +89,14 @@ class HomeSettings(SettingsStore):
             result["message"] = "家园任务已保存"
         return result
 
-    def display(self, payload):
+    def display(self, payload, *, values=None):
         farm = payload.get("farm")
         if not farm:
             return payload
-        order = self.values["Home.Inventory.Order"]
-        low = int(self.values["Home.Inventory.Low"])
+        if values is None:
+            values = self.values
+        order = values["Home.Inventory.Order"]
+        low = int(values["Home.Inventory.Low"])
         totals = {}
         for s in farm["stock"]:
             totals[s["item"]] = totals.get(s["item"], 0) + s["quantity"]
@@ -98,8 +105,65 @@ class HomeSettings(SettingsStore):
             stock.sort(key=lambda s: s["quantity"], reverse=order == "many")
         return {
             **payload,
-            "farm": {**farm, "stock": stock, "show_empty": self.values["Home.Fields.ShowEmpty"]},
+            "farm": {**farm, "stock": stock, "show_empty": values["Home.Fields.ShowEmpty"]},
         }
+
+
+class PreviewOnlySettings(HomeSettings):
+    """Shared SDK v2 permits the joint solver only on an explicit offline request."""
+
+    explicit_preview = True
+
+    @staticmethod
+    def suggestions(farm, values):
+        result = {}
+        if values.get("AutoFarm.Strategy.Mode") == "manual":
+            result["plant"] = decide(farm, Strategy.read(values)).detail
+        if values.get("HomeProduction.Materials.Mode") == "manual":
+            result["prepare"] = materials(farm, values)
+        return result
+
+    @staticmethod
+    def projection_error(farm):
+        """Keep a malformed or oversized file out of both SDK views and the solver."""
+        if not farm:
+            return "未取得可核验的家园快照"
+        try:
+            plots = farm["plots"]
+            stacks = [farm[key] for key in ("stock", "pending", "queue")]
+            if not plots or len(plots) > 1000 or any(len(rows) > 2000 for rows in stacks):
+                return "地块或库存记录数量超出工作台范围"
+            eco = farm.get("economy") or {}
+            numbers = [farm["exp"], eco.get("food"), eco.get("level")]
+            for rows in stacks:
+                numbers.append(sum(s["quantity"] for s in rows))
+                for s in rows:
+                    numbers.extend((s["item"], s.get("grade"), s["quantity"]))
+            for p in plots:
+                numbers.extend((p["block"], p["grid"]))
+                if c := p["crop"]:
+                    numbers.extend((c["grade"], c["remaining"], *c["water"]))
+            if any(n is not None and (type(n) is not int or not 0 <= n < 2**53) for n in numbers):
+                return "家园数值超出工作台范围"
+        except (TypeError, KeyError, AttributeError):
+            return "家园记录不完整"
+        return ""
+
+    def display(self, payload, *, values=None):
+        error = self.projection_error(payload.get("farm"))
+        if error:
+            return {"unavailable": error}
+        return super().display(payload, values=values)
+
+    @staticmethod
+    def preview(snapshot, values):
+        if "Home.Observer.Interval" in values and snapshot.status != "running":
+            raise ConsoleError("设备观测尚未核验或已过期，请等待新快照")
+        error = PreviewOnlySettings.projection_error(snapshot.payload.get("farm"))
+        if error:
+            raise ConsoleError(error)
+        plan = HomeSettings.preview(snapshot, values, offline=True)
+        return {**plan, "manual": PreviewOnlySettings.suggestions(snapshot.payload["farm"], values)}
 
 
 def execute_task(name, source, store, live):
@@ -111,6 +175,8 @@ def execute_task(name, source, store, live):
         return Result(False, "未取得家园快照")
     group = "AutoFarm.Strategy" if name == "AutoFarm" else "HomeProduction.Materials"
     if values[group + ".Mode"] == "joint":
+        if store.explicit_preview:
+            return Result(True, "联合规划仅在工作台显式试算，未执行游戏操作")
         from .joint import solve_home
         try:
             plan = solve_home(farm, values)
@@ -144,7 +210,7 @@ def execute_task(name, source, store, live):
     return dispatch(source, rule, store)
 
 
-def configure(hub, directory: Path | None = None):
+def configure(hub, directory: Path | None = None, *, explicit_preview=False):
     for channel in hub.channels:
         inst = channel.instance
         if inst.game != "apas":
@@ -153,13 +219,20 @@ def configure(hub, directory: Path | None = None):
             continue
         device = inst.source == "device"
         identity = inst.device_binding if device else inst.key
+        observing = explicit_preview and hub.node is None
+        if explicit_preview and device:
+            # A standalone farm session may have input authority. Never edit its switches
+            # or reuse another host profile's receipts on the same emulator.
+            account = hub.node.profiles[inst.key].account if hub.node else None
+            identity = ["host-v2", identity, account]
         filename = fingerprint([inst.game, inst.source, identity]) + ".json"
         scheduled = device or (hub.node is not None and hub.mode == "demo")
         # Shared host sessions must never inherit an independent session's input authority.
         live = bool(device and not hub.shared and getattr(getattr(inst, "driver", None), "farm_actions", False))
         if live:
             hub.mode = "automation"
-        store = HomeSettings(
+        settings_type = PreviewOnlySettings if explicit_preview else HomeSettings
+        store = settings_type(
             schema(device, scheduled, live, offline=inst.source == "file"),
             directory.resolve() / filename if directory else None
         )
@@ -176,13 +249,13 @@ def configure(hub, directory: Path | None = None):
                 path=journal,
                 **kwargs,
             )
-            if device:
+            if device and not observing:
                 inst.plan = channel.plan
-            else:
+            elif not device:
                 hub.node.drivers[inst.key].plan = channel.plan
                 if channel.plan.status()["next_run"] is None:
                     # A previously paused demo profile must not reserve a slot on startup.
                     hub.node.profiles[inst.key] = replace(hub.node.profiles[inst.key], enabled=False)
-        if device:
+        if device and not observing:
             inst.interval = lambda settings=store: int(settings.values["Home.Observer.Interval"])
     return hub
