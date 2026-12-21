@@ -124,10 +124,17 @@ def task_lines(plan):
         return ["当前实例没有 APAS 调度计划"]
     lines = [PHASES[plan["phase"]] + " · UTC+8", plan["warning"]]
     titles = {t["name"]: t["title"] for t in plan["tasks"]}
-    for task in plan["tasks"]:
-        state = "失败暂停" if task["failures"] >= 3 else TASK_STATES[task["state"]]
-        due = task["nextRun"][:19].replace("T", " ")
-        lines.append(f"{task['title']}  {state}   {due}   连续失败 {task['failures']}")
+    groups = {t.get("group", "") for t in plan["tasks"]}
+    for group in sorted(groups):
+        if group:
+            lines.append(f"\n【{group}】")
+        for task in plan["tasks"]:
+            if task.get("group", "") != group:
+                continue
+            state = "失败暂停" if task["failures"] >= 3 else TASK_STATES[task["state"]]
+            due = task["nextRun"][:19].replace("T", " ")
+            effect = "实机收播" if task.get("actions") else "仅预演" if task["name"] == "AutoFarm" else ""
+            lines.append(f"  {task['title']}  {state}   {due}   {effect}")
     lines += ["", "最近核验记录"]
     for receipt in plan["history"]:
         label = "通过" if receipt["success"] else "未确认"
@@ -185,7 +192,9 @@ def main(argv=None):
                 for task, _ in doc.panels():
                     for group in doc.groups(task):
                         for field in group["items"]:
-                            options = "|".join(v[0] for v in field["options"]) or "true|false"
+                            bounds = field.get("bounds")
+                            options = (f"{bounds[0]}–{bounds[1]}" if bounds else
+                                       "|".join(v[0] for v in field["options"]) or "true|false")
                             rows.append(
                                 f"{field['path']}={str(field['value']).lower() if type(field['value']) is bool else field['value']}   {field['title']}  [{options}]"
                             )

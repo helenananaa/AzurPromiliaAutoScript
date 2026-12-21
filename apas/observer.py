@@ -123,6 +123,22 @@ class LiveInstance:
     def read_sample(self):
         return Reader(self._adb, self._serial).sample()
 
+    def _project_view(self, sample):
+        return Snapshot(
+            "running", "家园已核验",
+            {"farm": project(sample["farm"]), "backend": "null_trial",
+             "generation": sample["generation"],
+             "sampled_at": datetime.now().astimezone().isoformat(timespec="seconds")},
+        )
+
+    def publish_action(self, sample):
+        """A scheduled visit runs on the poller thread. Publish its verified reads too."""
+        if self._last and sample["generation"] > self._last["generation"]:
+            same_session(self._last, sample)
+            view = self._project_view(sample)
+            with self._lock:
+                self._view, self._started = view, self._clock()
+
     def poll(self):
         started = self._clock()
         try:
@@ -137,20 +153,10 @@ class LiveInstance:
             marker["farm"] = {"server": sample["farm"]["server"]}
             if self._last and self._last["pid"] == marker["pid"]:
                 same_session(self._last, marker)
-            farm = project(sample["farm"])
+            view = self._project_view(sample)
             if self._last is None or self._last["pid"] != marker["pid"]:
                 self.changes = FarmChanges()
             self._last = marker
-            view = Snapshot(
-                "running",
-                "家园已核验",
-                {
-                    "farm": farm,
-                    "backend": "null_trial",
-                    "generation": marker["generation"],
-                    "sampled_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                },
-            )
         except (OSError, subprocess.SubprocessError):
             view = Snapshot("error", "设备或观察器连接失败，请检查 ADB 与游戏进程")
         except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RecursionError):

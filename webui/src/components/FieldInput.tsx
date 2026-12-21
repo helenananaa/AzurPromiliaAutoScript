@@ -2,6 +2,7 @@
 import { Switch } from './task-ui/switch'
 import type { Value } from '../api/types'
 type Props = {
+  bounds?: [number, number] | null
   id: string
   value: Value
   onChange: (value: Value) => void
@@ -12,8 +13,13 @@ type Props = {
   translateOption: (value: Value) => string
 }
 
-export function FieldInput({ id, value, onChange, type, options, disabled, label, translateOption }: Props) {
+export function FieldInput({ id, value, onChange, type, options, disabled, label, translateOption, bounds }: Props) {
   const accessibility = { 'aria-label': label }
+  if (type === 'integer' && bounds) {
+    return <input type="number" inputMode="numeric" min={bounds[0]} max={bounds[1]} step={1}
+      id={id} {...accessibility} value={String(value)} disabled={disabled}
+      onChange={(event) => onChange(event.target.value)} />
+  }
   if (type === 'checkbox' || type === 'bool' || typeof value === 'boolean') {
     return (
       <Switch

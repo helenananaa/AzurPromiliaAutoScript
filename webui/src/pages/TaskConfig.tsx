@@ -82,6 +82,27 @@ export function TaskConfig({
     )
   if (!loaded) return <div className="page-card empty">正在读取观测设置…</div>
   if (!panel) return <div className="page-card empty">当前实例未提供此配置。</div>
+  const live = data.schedule?.tasks.some(t => t.actions) && (task === 'AutoFarm' || task === 'Plan')
+  const fields = panel.groups.flatMap(g => g.items)
+  const val = (arg: string) => {
+    const f = fields.find(item => item.arg === arg)
+    return f ? edits[f.path] ?? f.value : ''
+  }
+  const invalid = fields.find(f => f.bounds && (!/^(0|[1-9]\d*)$/.test(String(val(f.arg))) ||
+    Number(val(f.arg)) < f.bounds[0] || Number(val(f.arg)) > f.bounds[1]))
+  const item = Number(val('Seed'))
+  const farm = data.payload.farm
+  const stack = farm?.stock.find(r => r.item === item)
+  const amount = farm ? (stack?.quantity ?? 0) : undefined
+  const planted = stack?.name ? farm?.plots.filter(p => p.crop?.name === stack.name).length : undefined
+  const status = !farm ? '等待家园快照' : !amount ? '没有该品阶库存' :
+    farm.pending.length ? (val('Collect') ? '先领取整箱，再核对库存' : '收获箱有待领物品') :
+    farm.queue.length ? '已有种子排队' : planted ? '同品种正在生长' :
+    farm.workers.some(w => w !== 1) ? '工位未就绪' : ''
+  const preview = Math.min(Number(val('Batch')), Math.max(0,(amount ?? 0)-Number(val('Reserve'))),
+    farm?.plots.filter(p => !p.crop).length ?? 0)
+  const target = Number(val('Orders')) * Number(val('Cost'))
+  const shortage = Math.max(0, target - Number(val('Stock')))
   const allowEdit = panel.groups.some((group) => group.items.some((item) => item.editable))
   return (
     <section className="task-config-settings panel">
@@ -109,12 +130,25 @@ export function TaskConfig({
         </div>
       ) : (
         <p className="muted">
-          {allowEdit ? loaded.note + ' 设置仅影响观测，不会触发游戏操作。' : '当前配置只读。'}
+          {allowEdit ? loaded.note + (live ? ' 本机会话允许自动领取和消耗种子。' :
+            task === 'HomeProduction' ? ' 仅计算生产备料，不自动下单。' :
+            ' 设置仅影响观测或预演，不会触发游戏操作。') : '当前配置只读。'}
         </p>
       )}
+      {invalid ? <p className="warning">{invalid.title}须为 {invalid.bounds?.join('–')} 的整数。</p> :
+        val('Mode') === 'joint' ? <p className="warning">联合最优策略待接入，当前不会执行。</p> :
+        task === 'HomeProduction' ? <div className="farm-budget">
+          <span>需求 <b>{target}</b></span><span>原料缺口 <b>{shortage}</b></span>
+          <span>折合 <b>{Math.ceil(shortage / Number(val('Yield')))}</b> 株</span>
+          <small>调度执行时还会扣除在田和排队数量。此估算不会下单或修改种植策略。</small>
+        </div> : task === 'AutoFarm' && <div className="farm-budget">
+          <span>背包 <b>{amount ?? '—'}</b></span><span>保留 <b>{val('Reserve')}</b></span>
+          <span>本批最多 <b>{amount == null ? '—' : status ? 0 : preview}</b></span>
+          <small>{status || (preview ? '按库存预估，提交前还将核对仓库和地块。' : '已达保留量或无空地')} · 物品号 {item}</small>
+        </div>}
       <div className="task-config-settings-inner">
         {panel.groups.map((group) => (
-          <section className="config-group" key={group.group_name}>
+          <section className={'config-group group-' + group.group_name} key={group.group_name}>
             <h3>{group.group_title}</h3>
             {group.items.map((field) => {
               const { path, title: label, help } = field
@@ -140,6 +174,7 @@ export function TaskConfig({
                         value={value}
                         label={label}
                         type={field.type}
+                        bounds={field.bounds}
                         disabled={inactive}
                         options={field.options.map((pair) => pair[0])}
                         translateOption={(option) =>
@@ -172,7 +207,7 @@ export function TaskConfig({
           </button>
           <button
             className="button primary"
-            disabled={!dirty || inactive}
+            disabled={!dirty || inactive || !!invalid}
             onClick={() => setConfirming(true)}
           >
             <Save size={16} />
@@ -195,12 +230,13 @@ export function TaskConfig({
               <button className="button" disabled={busy} onClick={() => setConfirming(false)}>
                 取消
               </button>
-              <button className="button primary" disabled={inactive} onClick={submit}>
+            <button className="button primary" disabled={inactive || !!invalid} onClick={submit}>
                 确认保存
               </button>
             </>
           }
         >
+          {live && <p className="warning">启用后会按计划向游戏发送操作，可能消耗种子或领取整箱产物。</p>}
           {changes.map((c) => {
             const field = panel.groups.flatMap((g) => g.items).find((f) => f.path === c.path)!
             const label = (v: Value) =>

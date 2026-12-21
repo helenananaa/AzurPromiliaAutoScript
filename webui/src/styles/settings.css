@@ -154,7 +154,7 @@
   justify-content: flex-end;
   margin-top: 16px;
 }
-.field-control select {
+.field-control input, .field-control select {
   background: var(--surface);
   color: var(--text);
   padding: 9px 12px;
@@ -163,6 +163,11 @@
   max-width: 100%;
   font: inherit;
 }
+.field-control input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.farm-budget { display: flex; gap: 8px 24px; flex-wrap: wrap; padding: 14px 16px;
+  color: var(--brand); background: var(--tint); border-radius: 12px; margin: 14px 0; font-size: 14px; }
+.farm-budget b { font-size: 19px; margin-left: 4px; }
+.farm-budget small { width: 100%; color: var(--muted); }
 .field-label p {
   margin-bottom: 0;
 }

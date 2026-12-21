@@ -324,11 +324,17 @@ class Reader:
         return snap
 
     def tap(self, x, y):
+        self._input(f"tap {int(x)} {int(y)}")
+
+    def scroll_seeds(self, forward):
+        self._input("swipe 930 622 490 622 800" if forward else "swipe 490 622 930 622 800")
+
+    def _input(self, gesture):
         # Only the 1280 x 720 landscape MuMu layout used for this experiment.
         cmd = (f'test "$(pidof {PACKAGE})" = "{self.pid}" && '
                f'dumpsys window | grep mCurrentFocus | grep -F "{ACTIVITY}" >/dev/null && '
                'dumpsys window displays | grep "cur=1280x720 " >/dev/null && '
-               f'input tap {int(x)} {int(y)} && echo sent')
+               f'input {gesture} && echo sent')
         require(self.shell(cmd) == "sent", "layout or focus mismatch")
 
     def navigate(self, target, expected=None):

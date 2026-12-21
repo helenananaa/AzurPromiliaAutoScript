@@ -31,6 +31,20 @@ class InfoScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class PlanScreen(InfoScreen):
+    BINDINGS = (
+        Binding("f", "open_task('AutoFarm')", "自动种地"),
+        Binding("p", "open_task('HomeProduction')", "家园生产"),
+        Binding("e", "open_task('Plan')", "调度"),
+    )
+
+    def action_open_task(self, name):
+        self.dismiss(name)
+
+    def bottom(self):
+        yield Label("F 自动种地   P 家园生产   E 调度   Esc 返回", id="info-bottom")
+
+
 class Confirm(InfoScreen):
     AUTO_FOCUS = "#cancel"
     BINDINGS = (Binding("y", "accept", "确认"), Binding("n", "cancel", "取消"))

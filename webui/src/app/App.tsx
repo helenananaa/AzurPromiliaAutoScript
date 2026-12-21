@@ -304,7 +304,7 @@ export function App() {
             {page.path === 'schedule' && !other
               ? view.source === 'demo'
                 ? '模拟巡检 · 仅在获得账号槽位后执行'
-                : '设备巡检 · 只读取已核验的家园快照'
+                : view.schedule?.tasks.some(t => t.actions) ? '家园调度 · 实机收播已授权' : '设备巡检 · 种地仅预演'
               : page.path === 'queue' || other
                 ? node
                   ? '本机模拟调度 · ' + node.profiles.length + ' 个实例'

@@ -1,4 +1,4 @@
-export type Mode = 'readonly' | 'demo'
+export type Mode = 'readonly' | 'demo' | 'automation'
 export type Status =
   | 'queued'
   | 'sleeping'
@@ -67,6 +67,8 @@ export type QueueNode = {
 }
 export type Task = {
   name: string
+  group?: string
+  actions?: boolean
   title: string
   state: 'running' | 'pending' | 'waiting' | 'disabled'
   nextRun: string
@@ -116,6 +118,7 @@ export type Bootstrap = { session: string; mode: Mode; labels: string[]; version
 export type Value = boolean | string
 export type Change = { path: string; value: Value }
 export type Field = {
+  bounds?: [number, number] | null
   path: string
   arg: string
   title: string

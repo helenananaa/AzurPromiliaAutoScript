@@ -1,16 +1,17 @@
-"""Presentation and sampling only. No game commands are configurable."""
+"""Shared profile settings. Only a local null-render host can authorize farm input."""
 
 from dataclasses import replace
 from pathlib import Path
 
 from autoscript.agent.state import fingerprint
-from autoscript.scheduler import TaskPlan
+from autoscript.scheduler import TaskPlan, Result
 from autoscript.settings import Field, Schema, SettingsStore
 
 from .tasks import TITLES, inspect_home, panels
+from .garden import HOME_TASKS, GROUPS, Strategy, decide, materials
 
 
-def schema(device: bool, scheduled=False):
+def schema(device: bool, scheduled=False, live=False):
     groups = {
         "Fields": (
             "农田",
@@ -48,10 +49,22 @@ def schema(device: bool, scheduled=False):
                 ),
             },
         )
-    return Schema({"Home": ("家园观测", groups), **(panels(device) if scheduled else {})})
+    return Schema({"Home": ("家园观测", groups), **(panels(device, live) if scheduled else {})})
 
 
 class HomeSettings(SettingsStore):
+    def describe(self):
+        doc = super().describe()
+        for panel in doc["panels"]:
+            panel["category"] = GROUPS.get(panel["name"], "控制台")
+        return doc
+
+    def save(self, revision, changes):
+        result = super().save(revision, changes)
+        if any(c["path"].split(".")[0] in HOME_TASKS for c in changes):
+            result["message"] = "家园任务已保存"
+        return result
+
     def display(self, payload):
         farm = payload.get("farm")
         if not farm:
@@ -70,6 +83,22 @@ class HomeSettings(SettingsStore):
         }
 
 
+def execute_task(name, source, store, live):
+    if name not in HOME_TASKS:
+        return inspect_home(name, source.snapshot())
+    values = store.values
+    farm = source.snapshot().payload.get("farm")
+    if not farm:
+        return Result(False, "未取得家园快照")
+    if name == "HomeProduction":
+        return Result(True, materials(farm, values))
+    rule = Strategy.read(values)
+    if not live or rule.mode != "manual":
+        return Result(True, "预演 · " + decide(farm, rule).detail)
+    from .garden_actions import dispatch
+    return dispatch(source, rule, store)
+
+
 def configure(hub, directory: Path | None = None):
     for channel in hub.channels:
         inst = channel.instance
@@ -81,8 +110,11 @@ def configure(hub, directory: Path | None = None):
         identity = inst.device_binding if device else inst.key
         filename = fingerprint([inst.game, inst.source, identity]) + ".json"
         scheduled = device or (hub.node is not None and hub.mode == "demo")
+        live = bool(device and getattr(getattr(inst, "driver", None), "farm_actions", False))
+        if live:
+            hub.mode = "automation"
         store = HomeSettings(
-            schema(device, scheduled), directory.resolve() / filename if directory else None
+            schema(device, scheduled, live), directory.resolve() / filename if directory else None
         )
         channel.settings = store
         if scheduled:
@@ -91,8 +123,9 @@ def configure(hub, directory: Path | None = None):
             kwargs = {"clock": hub.node.clock} if hub.node else {}
             channel.plan = TaskPlan(
                 store,
-                TITLES,
-                lambda name, source=inst: inspect_home(name, source.snapshot()),
+                {**TITLES, **HOME_TASKS},
+                lambda name, source=inst, settings=store, real=live: execute_task(name, source, settings, real),
+                groups=GROUPS, previous=TITLES, guarded=("AutoFarm",) if live else (),
                 path=journal,
                 **kwargs,
             )

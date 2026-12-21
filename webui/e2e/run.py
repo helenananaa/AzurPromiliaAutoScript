@@ -16,6 +16,7 @@ WEB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB.parent))
 
 from apas.demo import mixed
+from apas.console import serve
 from apas.preferences import configure
 from autoscript.agent.runtime import background
 from autoscript.hub import ConsoleHub
@@ -40,7 +41,7 @@ def main():
                 log_level="warning",
             )
         )
-        worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        worker = threading.Thread(target=serve, args=(server, sock), daemon=True)
         worker.start()
         try:
             for _ in range(100):
@@ -60,6 +61,8 @@ def main():
             worker.join(timeout=10)
             if worker.is_alive():
                 raise RuntimeError("Console shutdown timed out")
+            if server.server_state.connections:
+                raise RuntimeError("Console retained closed browser connections")
 
 
 if __name__ == "__main__":

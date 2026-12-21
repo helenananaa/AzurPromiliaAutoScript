@@ -32,13 +32,14 @@ export function SchedulePage({ view, session, task }: { view: Overview; session:
           </span>
         </Link>
         <p>
-          {view.source === 'demo' ? '模拟任务只在实例获得槽位后运行。' : '实机任务只检查已核验的家园数据。'}{' '}
+          {plan.tasks.some(t => t.actions) ? '本机会话已允许收播。启用自动种地会改变库存。' :
+            '当前仅预演种地，不发送游戏输入。'}{' '}
           暂停后仍保留采样。
         </p>
         {plan.warning && <p className="warning">{plan.warning}</p>}
         <TaskQueue instance={view.id} data={plan} />
         {plan.tasks.some((t) => t.failures >= 3) && (
-          <p className="warning">连续三次未能核验。检查观测状态后，关闭对应任务并保存，再重新启用。</p>
+          <p className="warning">任务核验未通过。请核查现场后，关闭对应任务并保存，再重新启用。实机收播失败一次即暂停。</p>
         )}
       </div>
       <TaskConfig

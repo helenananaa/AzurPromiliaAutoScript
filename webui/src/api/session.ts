@@ -17,7 +17,7 @@ export const statusLabel: Record<Status, string> = {
   unknown: '待核实',
   foreign: '其他配置占用',
 }
-export const modeLabel = { readonly: '只读模式', demo: '演示模式' }
+export const modeLabel = { readonly: '只读模式', demo: '演示模式', automation: '家园自动化' }
 export function useSession(index: number) {
   const [packet, setPacket] = useState<Packet>()
   const [session, setSession] = useState('')

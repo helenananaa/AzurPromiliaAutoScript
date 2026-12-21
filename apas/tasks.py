@@ -4,13 +4,14 @@ from autoscript.agent.demo import ExampleGame
 from autoscript.agent.model import Observation
 from autoscript.scheduler import Result
 from autoscript.settings import Field
+from .garden import HOME_TASKS, add_garden_fields
 
 TITLES = {"HomeCheck": "家园巡检", "CropReview": "作物复查", "HutReview": "小屋核对"}
 INTERVALS = tuple((str(i), f"{i} 分钟") for i in (1, 2, 5, 10, 15, 30, 60))
 CLOCKS = tuple((t, t) for t in ("00:00", "04:00", "08:00", "20:00"))
 
 
-def panels(device):
+def panels(device, live=False):
     result = {
         "Plan": (
             "任务调度",
@@ -26,14 +27,14 @@ def panels(device):
             },
         )
     }
-    for name, title in TITLES.items():
+    for name, title in {**TITLES, **HOME_TASKS}.items():
         result[name] = (
             title,
             {
                 "Scheduler": (
                     "调度计划",
                     {
-                        "Enable": Field("启用任务", "关闭并保存，再重新启用可重置失败计数。", True),
+                    "Enable": Field("启用任务", "关闭并保存，再重新启用可重置失败计数。", name in TITLES),
                         "SuccessInterval": Field(
                             "成功间隔",
                             "作物复查还会参考最早的预计成熟时间。",
@@ -53,6 +54,10 @@ def panels(device):
                 )
             },
         )
+    add_garden_fields(result, live)
+    if live:
+        result["Plan"][1]["Scheduler"][1]["Enable"] = Field(
+            "启用任务调度", "自动种地开启时会真实投种或领取，暂停后保留观测。", False, evidence="实机调度")
     return result
 
 

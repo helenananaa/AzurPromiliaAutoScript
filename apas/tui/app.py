@@ -23,7 +23,7 @@ from apas.cli import (
 from autoscript.client import Client
 from autoscript.files import ConsoleError
 
-from .dialogs import InfoScreen
+from .dialogs import InfoScreen, PlanScreen
 from .widgets.config_modal import ConfigModal
 from .widgets.log_view import LogView
 from .widgets.sidebar import Sidebar
@@ -147,6 +147,8 @@ class ConsoleTUI(App):
             runtime = view["payload"].get("runtime")
             source = {"device": "设备观测", "demo": "模拟演示", "file": "离线快照"}[view["source"]]
             access = "空渲染会话" if runtime and runtime.get("render") == "null_trial" else "游戏只读"
+            if packet["mode"] == "automation":
+                access = "实机收播已授权"
             self.query_one("#identity", Label).update(
                 f"{index + 1} · {view['name']}   {source} · {access}"
             )
@@ -248,12 +250,12 @@ class ConsoleTUI(App):
 
     def action_tasks(self):
         if self.packet:
-            self.push_screen(
-                InfoScreen(
-                    "任务计划 · 本次快照 · E 设置",
-                    "\n".join(task_lines(self.packet["view"]["schedule"])),
-                )
-            )
+            plan = self.packet["view"]["schedule"]
+            if not plan:
+                self.push_screen(InfoScreen("任务计划", "该实例没有可用计划"))
+                return
+            self.push_screen(PlanScreen("任务计划 · 本次快照", "\n".join(task_lines(plan))),
+                             lambda task: self._open_config(self.index, task) if task else None)
 
     def action_history(self):
         if self.packet:
@@ -286,13 +288,13 @@ class ConsoleTUI(App):
             self._open_config(self.index)
 
     @work(group="config", exclusive=True)
-    async def _open_config(self, index):
+    async def _open_config(self, index, task=None):
         self.is_busy = True
         try:
             doc = await asyncio.to_thread(self.client.document, index)
             if self.index == index and len(self.screen_stack) == 1:
                 self.push_screen(
-                    ConfigModal(doc),
+                    ConfigModal(doc, initial_task=task),
                     lambda changes: (
                         self._save(index, doc.revision, changes) if changes else self._tick()
                     ),

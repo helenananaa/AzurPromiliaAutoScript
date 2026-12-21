@@ -1,7 +1,9 @@
 """Host APAS clients. Only explicit local --mumu options may request lifecycle changes."""
 
 import argparse
+import asyncio
 import socket
+import sys
 import tempfile
 import threading
 import webbrowser
@@ -38,8 +40,18 @@ def device_views(targets, adb):
     return instances
 
 
+def serve(server, sock):
+    if sys.platform == "win32":
+        # Browser resets on Windows can strand a Proactor transport in Uvicorn's
+        # connection set. Device work uses a separate synchronous worker.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve(sockets=[sock]))
+    else:
+        server.run(sockets=[sock])
+
+
 def main():
-    parser = argparse.ArgumentParser(description="APAS 本机控制台 · 游戏只读")
+    parser = argparse.ArgumentParser(description="APAS 本机控制台 · 默认仅观测")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--demo", action="store_true", help="跨游戏模拟队列与家园样例")
     source.add_argument("--file", type=Path, help="离线家园或观察器 JSON")
@@ -64,7 +76,7 @@ def main():
             parser.error("需要单个 MuMu 实例编号")
         args.mumu = int(args.mumu)
     if args.mumu is None and (
-        args.null_render
+        args.farm_actions or args.null_render
         or args.fps != 12
         or args.restart_game
         or args.manage
@@ -147,10 +159,11 @@ def main():
             host="127.0.0.1",
             port=args.port,
             ws="websockets-sansio",
+            timeout_graceful_shutdown=5,
             access_log=False,
             proxy_headers=False,
         )
-        uvicorn.Server(config).run(sockets=[sock])
+        serve(uvicorn.Server(config), sock)
 
 
 if __name__ == "__main__":

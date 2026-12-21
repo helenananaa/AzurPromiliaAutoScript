@@ -181,6 +181,34 @@ def test_cli(port, capsys):
     assert run("stock", "-i", "3") == 1
 
 
+def test_garden_settings_shared_by_tui_and_api(port):
+    from textual.widgets import Input, Select
+
+    async def run():
+        client = Client(port).connect()
+        app = ConsoleTUI(client)
+        async with app.run_test(size=(110, 35)) as pilot:
+            await pilot.pause(.5)
+            await pilot.press("t", "f")
+            await pilot.pause(.5)
+            assert app.screen.current_task == "AutoFarm"
+            app.screen.query_one("#field_AutoFarm_Strategy_Seed", Select).value = "310006"
+            app.screen.query_one("#field_AutoFarm_Strategy_Reserve", Input).value = "8"
+            app.screen.query_one("#field_AutoFarm_Strategy_Batch", Input).value = "13"
+            await pilot.press("ctrl+s")
+            assert isinstance(app.screen, ConfigModal)
+            app.screen.query_one("#field_AutoFarm_Strategy_Batch", Input).value = "3"
+            await pilot.press("ctrl+s", "y")
+            await pilot.pause(.5)
+            fields = {f["arg"]: f["value"] for g in client.document(0).groups("AutoFarm") for f in g["items"]}
+            assert (fields["Seed"], fields["Batch"], fields["Reserve"]) == ("310006", "3", "8")
+            await pilot.press("t", "p")
+            await pilot.pause(.5)
+            assert app.screen.current_task == "HomeProduction"
+            await pilot.press("escape", "q")
+    asyncio.run(run())
+
+
 def test_tui(port):
     from textual.widgets import DataTable, Select, Switch
 

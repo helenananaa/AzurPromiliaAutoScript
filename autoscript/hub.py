@@ -137,9 +137,20 @@ class ConsoleHub:
             store = channel.settings
             if command is None:
                 return {**store.describe(), "name": channel.instance.label}
-            result = store.save(command["revision"], command["changes"])
-            if channel.plan and any(".Scheduler." in change["path"] for change in command["changes"]):
-                channel.plan.changed()
+            plan = channel.plan
+            if plan:
+                with plan.lock:
+                    if plan.active in plan.guarded and any(
+                        str(change.get("path", "")).startswith(plan.active + ".")
+                        for change in command["changes"] if isinstance(change, dict)
+                    ):
+                        from .files import ConsoleError
+                        raise ConsoleError("操作核验中，请等待本轮结束后再修改任务")
+                    result = store.save(command["revision"], command["changes"])
+                    plan.changed()
+            else:
+                result = store.save(command["revision"], command["changes"])
+            if plan and any(".Scheduler." in change["path"] for change in command["changes"]):
                 if self.node:
                     key = channel.instance.key
                     with self.node.synchronized():

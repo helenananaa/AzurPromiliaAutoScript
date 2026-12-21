@@ -99,6 +99,7 @@ class MuMuDriver:
         check(null_render or fps == 12, "帧率选项需要 --null-render")
         check(not (null_render and launch), "空渲染已包含游戏启动，请去掉 --launch-game")
         self.null_render = null_render
+        self.farm_actions = False
         self.restart_game = restart_game
         self.fps = fps
         self.environment = None
@@ -479,6 +480,8 @@ def restore_pending(driver):
 
 
 def add_options(parser):
+    parser.add_argument("--farm-actions", action="store_true",
+                        help="允许家园调度按配置投种和领取，仅限空渲染 home 目标")
     parser.add_argument(
         "--null-render",
         action="store_true",
@@ -496,6 +499,10 @@ def add_options(parser):
 
 
 def build(args, index, *, once=False):
+    live = getattr(args, "farm_actions", False)
+    check(not live or (args.null_render and args.goal == "home" and
+                       getattr(args, "settings_dir", None) is not None),
+          "--farm-actions 需要 --null-render --goal home 和独立 --settings-dir")
     backend = MuMuBackend(
         RuntimeCommandExecutor(
             RuntimeExecutionPolicy(True, not once or args.manage or args.attach or args.restore_null)
@@ -504,7 +511,7 @@ def build(args, index, *, once=False):
         args.manager,
         args.adb,
     )
-    return MuMuDriver(
+    driver = MuMuDriver(
         backend,
         state_directory(),
         manage=args.manage,
@@ -516,6 +523,8 @@ def build(args, index, *, once=False):
         restart_game=args.restart_game,
         fps=args.fps,
     )
+    driver.farm_actions = live
+    return driver
 
 
 def main():

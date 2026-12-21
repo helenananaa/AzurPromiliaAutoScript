@@ -10,7 +10,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, Select, Switch
+from textual.widgets import Button, Input, Label, Select, Switch
 
 from autoscript.client import PublicSettings as Document
 
@@ -146,7 +146,9 @@ class ConfigModal(ModalScreen[list]):
 
             with Horizontal(id="task-selector-box"):
                 # Text 提示不会被当作 Rich markup 解析，避免标题里的方括号被吞掉。
-                options = [(Text(f"{title} ({code})"), code) for code, title in self.configurable_tasks]
+                categories = {p["name"]: p.get("category", "") for p in getattr(self.document, "rows", [])}
+                options = [(Text(" › ".join(filter(None, (categories.get(code), title)))), code)
+                           for code, title in self.configurable_tasks]
                 yield Select(
                     options=options, value=self.current_task, id="select-task", allow_blank=False
                 )
@@ -206,7 +208,7 @@ class ConfigModal(ModalScreen[list]):
         if not groups:
             controls.append(Label("该任务暂无可修改的配置项", classes="field-help"))
         else:
-            for group in groups:
+            for group in sorted(groups, key=lambda g: g["group_name"] == "Scheduler"):
                 controls.append(
                     Label(
                         f"── {group['group_title']} ({group['group_name']}) ──",
@@ -238,6 +240,10 @@ class ConfigModal(ModalScreen[list]):
             children.append(Label(Text(item["help"]), classes="field-help"))
         if item["type"] == "checkbox":
             children.append(Switch(value=current, id=self._ctrl_id(path), classes="field-ctrl"))
+        elif item["type"] == "integer":
+            lo, hi = item["bounds"]
+            children.append(Input(value=current, type="integer", placeholder=f"{lo}–{hi}",
+                                  id=self._ctrl_id(path), classes="field-ctrl"))
         else:
             children.append(
                 Select(
@@ -265,13 +271,27 @@ class ConfigModal(ModalScreen[list]):
         if not self.document.writable or not self.ready:
             return
         changes = self.collect_changes()
+        for row in changes:
+            field = self.active_fields[row["path"]]
+            if field.get("bounds"):
+                lo, hi = field["bounds"]
+                v = row["value"]
+                if not (v.isascii() and v.isdecimal() and len(v) <= len(str(hi))
+                        and lo <= int(v) <= hi and str(int(v)) == v):
+                    self.app.notify(f"{field['title']}须为 {lo} 到 {hi} 的整数", severity="error")
+                    return
         if not changes:
             self.app.notify("没有改动")
             return
-        diff = [
-            f"{c['path']}   {self.active_fields[c['path']]['value']} → {c['value']}" for c in changes
-        ]
+        diff = []
+        for change in changes:
+            item = self.active_fields[change["path"]]
+            labels = dict(item["options"]) if item["options"] else {True: "开", False: "关"}
+            before, after = item["value"], change["value"]
+            diff.append(f"{item['title']}   {labels.get(before, before)} → {labels.get(after, after)}")
         body = "\n".join(diff) + "\n\n" + self.document.note
+        if any("实机" in item["evidence"] for item in self.active_fields.values()):
+            body += "\n实机收播已授权。启用后会消耗种子，也可能领取小屋整批物品。"
         self.app.push_screen(
             Confirm(f"保存到 {self.instance}？", body),
             lambda accepted: self.dismiss(changes) if accepted else None,

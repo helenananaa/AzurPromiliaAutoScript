@@ -20,6 +20,8 @@ class Field:
     help: str
     default: str | bool
     options: tuple[tuple[str, str], ...] = ()
+    bounds: tuple[int, int] | None = None
+    evidence: str = "仅影响观测"
 
 
 @dataclass(frozen=True)
@@ -50,12 +52,14 @@ class Schema:
                         "arg": arg,
                         "title": field.title,
                         "help": field.help,
-                        "type": "checkbox" if type(field.default) is bool else "select",
+                        "type": "checkbox" if type(field.default) is bool else (
+                            "integer" if field.bounds else "select"),
+                        "bounds": field.bounds,
                         "value": data[task][group][arg],
                         "options": field.options,
                         "native": False,
                         "editable": writable,
-                        "evidence": "仅影响观测",
+                        "evidence": field.evidence,
                     }
                 )
             rows.append({"group_name": group, "group_title": title, "items": items})
@@ -68,7 +72,7 @@ class Schema:
             data.setdefault(task, {}).setdefault(group, {})[arg] = default
         doc = Document(self, data, True)
         if values:
-            doc.apply([{"path": k, "value": v} for k, v in values.items()])
+            doc.apply([{"path": k, "value": v} for k, v in values.items()], loading=True)
         return doc
 
 
@@ -84,11 +88,12 @@ class Document:
     def panels(self):
         return self.schema.get_all_configurable_tasks()
 
-    def apply(self, changes: list[dict]):
+    def apply(self, changes: list[dict], *, loading=False):
         """Validate the complete patch before changing any value in the fresh in-memory copy."""
         check(self.writable and changes, "配置只读或变更为空")
         seen = set()
-        check(isinstance(changes, list) and len(changes) <= 32, "配置列表无效")
+        check(isinstance(changes, list) and len(changes) <= (len(self.schema.defaults) if loading else 32),
+              "配置列表无效")
         for change in changes:
             check(
                 isinstance(change, dict)
@@ -111,11 +116,14 @@ class Document:
             )
             check(item is not None, "该配置项已变为只读")
             value = change["value"]
-            check(
-                type(value) is type(item["value"])
-                and (item["type"] == "checkbox" or value in dict(item["options"])),
-                "参数类型或取值无效",
-            )
+            check(type(value) is type(item["value"]), "参数类型或取值无效")
+            if item["type"] == "integer":
+                lo, hi = item["bounds"]
+                check(value.isascii() and value.isdecimal() and len(value) <= len(str(hi))
+                      and lo <= int(value) <= hi and value == str(int(value)),
+                      f"{item['title']}须为 {lo} 到 {hi} 的整数")
+            else:
+                check(item["type"] == "checkbox" or value in dict(item["options"]), "参数类型或取值无效")
         for change in changes:
             task, group, arg = change["path"].split(".")
             self.data[task][group][arg] = change["value"]

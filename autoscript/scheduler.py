@@ -57,9 +57,13 @@ def task_delay(task, result, now):
 class TaskPlan:
     """One worker drives tick(). Clients read status, never start work by reading it."""
 
-    def __init__(self, store, titles, execute, *, clock=time.time, path=None):
+    def __init__(self, store, titles, execute, *, clock=time.time, path=None,
+                 groups=None, previous=None, guarded=()):
         self.store = store
         self.titles = titles
+        self.groups = groups or {}
+        self.previous = previous
+        self.guarded = frozenset(guarded)
         self.execute = execute
         self.clock = clock
         self.path = path
@@ -78,8 +82,9 @@ class TaskPlan:
         digest = state.pop("checksum", None)
         check(state.get("schema") == VERSION and digest == fingerprint(state), "任务计划校验失败")
         records, history = state.get("tasks"), state.get("history")
-        check(isinstance(records, dict) and records.keys() == self.titles.keys(), "任务记录不匹配")
-        for row in records.values():
+        check(isinstance(records, dict) and (records.keys() == self.titles.keys()
+              or (self.previous and records.keys() == self.previous.keys())), "任务记录不匹配")
+        for name, row in records.items():
             check(
                 isinstance(row, dict)
                 and type(row.get("due")) is int
@@ -89,6 +94,8 @@ class TaskPlan:
                 and isinstance(row.get("revision"), str),
                 "任务时间或失败计数无效",
             )
+            if row.pop("inflight", False):
+                row["failures"] = 3
         check(isinstance(history, list) and len(history) <= 50, "任务回执无效")
         for item in history:
             check(
@@ -128,7 +135,9 @@ class TaskPlan:
                 for key, value in values.items()
                 if key.startswith(prefix)
             }
-            revision = fingerprint(options)
+            strategy = {k: v for k, v in values.items()
+                        if k.startswith(name + ".") and not k.startswith(prefix)}
+            revision = fingerprint([options, strategy] if strategy else options)
             rec = self.records.get(name)
             if not rec or rec["revision"] != revision:
                 # Editing an interval must not bypass a retry delay or clear a trip.
@@ -187,6 +196,11 @@ class TaskPlan:
             task = pending[0]
             name = task.command
             record = self.records[name]
+            if name in self.guarded:
+                record["inflight"] = True
+                self._commit()
+                if self.fault:
+                    return
             self.active = name
         try:
             result = self.execute(name)
@@ -208,7 +222,9 @@ class TaskPlan:
             self.active = None
             now = datetime.fromtimestamp(self.clock(), TZ)
             if self.records[name] is record:
-                record["failures"] = 0 if result.success else record["failures"] + 1
+                record.pop("inflight", None)
+                record["failures"] = (0 if result.success else
+                                      3 if name in self.guarded else record["failures"] + 1)
                 record["due"] = int(task_delay(task, result, now).timestamp())
             self.history.append(
                 {
@@ -241,6 +257,8 @@ class TaskPlan:
                     {
                         "name": name,
                         "title": self.titles[name],
+                        "group": self.groups.get(name, ""),
+                        "actions": name in self.guarded,
                         "enabled": enabled,
                         "state": state,
                         "nextRun": stamp(rec["due"]) if enabled else "",

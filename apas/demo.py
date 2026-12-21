@@ -16,7 +16,7 @@ def sample_farm(now, variant=0):
     names = ["金麦", "丰盈玉米", "水灵瓜", "金麦", "丰盈玉米", "水灵瓜"]
     stock = [
         {
-            "item": 310001 + i,
+            "item": (310001, 310006, 310031, 310002, 310007, 310032)[i],
             "type": 3,
             "seed": 1,
             "quantity": n,

@@ -111,8 +111,22 @@
 }
 
 .schedule-page .save-bar {
-  position: static;
+  position: sticky;
+  z-index: 2;
 }
+.schedule-page .task-config-settings-inner { display: flex; flex-direction: column; }
+.schedule-page .group-Strategy, .schedule-page .group-Materials { order: -1; }
+.schedule-page .field-row { padding: 12px 15px; gap: 14px; }
+.schedule-page .field-meta code, .schedule-page .field-meta span:before { display: none; }
+.schedule-page .field-meta { font-size: 11px; }
+.schedule-page .field-label p { font-size: 12px; margin: 4px 0; }
+@media (min-width: 1080px) {
+  .schedule-page .field-row { grid-template-columns: minmax(0, 1fr) minmax(225px, 42%); }
+}
+.schedule-page .field-control select { width: 100%; }
+.schedule-page .field-control input { max-width: 130px; }
+.rail-task-heading small { color: var(--muted); font-size: 12px; }
+.rail-task-heading strong { font-size: 14px; }
 .rail-task-item.selected {
   box-shadow: inset 0 0 0 1px var(--brand);
   background: var(--tint);

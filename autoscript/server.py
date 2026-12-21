@@ -154,7 +154,14 @@ def create_app(hub: ConsoleHub, port: int, *, dist: Path | None = DIST):
                 else:
                     await ws.send_json(packet)
                     previous = identity
-                await asyncio.sleep(1)
+                # Stream is server-only. Consume disconnects even when there is no new data.
+                try:
+                    event = await asyncio.wait_for(ws.receive(), timeout=1)
+                except asyncio.TimeoutError:
+                    continue
+                if event["type"] != "websocket.disconnect":
+                    await ws.close(code=1008)
+                return
         except (WebSocketDisconnect, OSError):
             return
 

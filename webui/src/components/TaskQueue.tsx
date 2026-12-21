@@ -203,16 +203,20 @@ export function TaskQueue({ instance, data }: { instance: number; data: Schedule
 
   return (
     <div className="rail-task-list" ref={list}>
-      <div className="rail-task-heading">
-        <strong>分项设置</strong>
-        <small>UTC+8</small>
-      </div>
-      <section className="rail-queue-group tasks" aria-label="任务列表">
-        <div className="rail-queue-body">
-          {tasks.map(renderTask)}
-          {!tasks.length && <p className="empty">计划暂不可用</p>}
-        </div>
-      </section>
+      {['家园', '状态检查'].map((group, i) => {
+        const entries = tasks.filter(t => (t.group || '状态检查') === group)
+        if (!entries.length) return null
+        return (
+          <section className={'rail-queue-group category-' + i} aria-label={group} key={group}>
+            <div className="rail-task-heading">
+              <strong>{group}</strong>
+              <small>{entries.filter(t => t.enabled).length} / {entries.length} 已启用</small>
+            </div>
+            <div className="rail-queue-body">{entries.map(renderTask)}</div>
+          </section>
+        )
+      })}
+      {!tasks.length && <p className="empty">计划暂不可用</p>}
     </div>
   )
 }
