@@ -116,6 +116,23 @@ export type Packet = { view: Overview; mode: Mode; instances: Instance[]; nodes:
 export type Bootstrap = { session: string; mode: Mode; labels: string[]; version: number }
 
 export type Value = boolean | string
+export type JointPlan = {
+  at: string
+  hours: number
+  value: number
+  plots: number
+  stations: number
+  materials: number
+  food: number | null
+  cakes: number
+  need: number
+  pick: { item: number; name: string; count: number } | null
+  reason: string
+  notes: string[]
+  seeds: {name: string; count: number}[]
+  recipes: {name: string; count: number; station: string}[]
+  sales: {name: string; count: number; value: number}[]
+}
 export type Change = { path: string; value: Value }
 export type Field = {
   bounds?: [number, number] | null

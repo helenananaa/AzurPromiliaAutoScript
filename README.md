@@ -6,9 +6,9 @@
 
 **[家园控制台与命令行](docs/console.zh-CN.md)** · [启动 WebUI](APAS.cmd) · [连接 TUI](APAS-TUI.cmd) · [连接 MuMu](APAS-MuMu.cmd) · [代码来源](webui/UPSTREAM.md)
 
-完成[控制台安装](docs/console.zh-CN.md#首次安装)和[空渲染构建](docs/null-render.zh-CN.md#准备)后，启动 MuMu，关闭游戏。双击 [APAS-Farm.cmd](APAS-Farm.cmd)，输入实例编号，打开「任务计划 → 家园 → 自动种地」。该入口会启动游戏，按已启用的配置实际消耗种子和领取产物。首次使用默认暂停。保持服务窗口打开，双击 [APAS-TUI.cmd](APAS-TUI.cmd) 可接入同一会话。
+完成[控制台安装](docs/console.zh-CN.md#首次安装)和[空渲染构建](docs/null-render.zh-CN.md#准备)后，启动 MuMu，关闭游戏。双击 [APAS-Farm.cmd](APAS-Farm.cmd)，输入实例编号，打开「任务配置 → 家园 → 自动种地」。该入口会启动游戏，按已启用的配置实际消耗种子和领取产物。首次使用默认暂停。保持服务窗口打开，双击 [APAS-TUI.cmd](APAS-TUI.cmd) 可接入同一会话。
 
-只想预演时使用 [APAS.cmd](APAS.cmd)，将家园 JSON 拖到它上面可离线查看。[APAS-MuMu.cmd](APAS-MuMu.cmd) 只连接普通模式。家园生产目前提供手动备料估算，联合最优策略尚未接入。
+只想预演时使用 [APAS.cmd](APAS.cmd)，将家园 JSON 拖到它上面可离线查看。[APAS-MuMu.cmd](APAS-MuMu.cmd) 只连接普通模式。家园生产可切换手动备料与[星原档案室联合规划](docs/joint.zh-CN.md)，按种子、原料、口粮和设施估算播种及加工方案。联合选种默认仅预演。
 
 在 MuMu 上，实验版 Vulkan 空后端从启动开始跳过游戏绘制和计算提交。国服客户端完成了 **3 次黑屏启动进入世界、5 次大地图往返**。打开地图时，观察器读到 9 条地图文本，关闭后归零。客户端也记录了世界隐藏和恢复事件。
 

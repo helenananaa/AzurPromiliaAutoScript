@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, NavLink, useParams } from 'react-router-dom'
+import { Link, Navigate, NavLink, useParams } from 'react-router-dom'
 import {
   CalendarClock,
   Boxes,
@@ -9,6 +9,7 @@ import {
   House,
   LayoutGrid,
   ListOrdered,
+  Menu,
   Monitor,
   Moon,
   Radio,
@@ -18,6 +19,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { InstanceTabs } from '../components/InstanceTabs'
+import { TaskCatalog } from '../components/TaskCatalog'
 import { Dialog } from '../components/Dialog'
 import { statusLabel, useSession } from '../api/session'
 import type { DeviceRuntime, Packet } from '../api/types'
@@ -27,9 +29,10 @@ import { SchedulePage } from '../pages/SchedulePage'
 import { TaskConfig } from '../pages/TaskConfig'
 
 const pages = [
+  { path: 'schedule', label: '运行总览', Icon: CalendarClock },
   { path: 'overview', label: '家园总览', Icon: LayoutGrid },
+  { path: 'planner', label: '联合规划', Icon: CalendarClock },
   { path: 'stock', label: '种子库存', Icon: Boxes },
-  { path: 'schedule', label: '任务计划', Icon: CalendarClock },
   { path: 'queue', label: '账号队列', Icon: ListOrdered },
   { path: 'settings', label: '观测设置', Icon: Settings2 },
   { path: 'device', label: '运行状态', Icon: Monitor },
@@ -209,9 +212,10 @@ export function App() {
   const { instance, '*': path } = useParams()
   const { packet, session, failure, reconnect } = useSession(Number(instance))
   const [help, setHelp] = useState(false)
+  const [menu, setMenu] = useState(false)
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'modern-dark')
   const [section, task] = (path || '').split('/')
-  const page = pages.find((p) => p.path === section) ?? pages[0]!
+  const page = pages.find((p) => p.path === section) ?? pages[1]!
   if (!packet)
     return (
       <main className="loading">
@@ -229,13 +233,19 @@ export function App() {
   const farm = view.payload.farm
   const node = nodes[0]
   const runtime = view.payload.runtime
+  const base = '/i/' + instance + '/'
+  if (section === 'start' || (section === 'schedule' && !view.schedule && view.game === 'apas')) {
+    return <Navigate replace to={base + (view.schedule ? 'schedule' : 'overview')} />
+  }
   const other = view.game !== 'apas' && !['device', 'queue'].includes(page.path)
   const title = runtime && page.path === 'overview' && !farm ? '设备总览' : other ? view.name : page.label
-  const base = '/i/' + instance + '/'
+  const dashboard = page.path === 'schedule' && !other
   return (
     <>
       <header>
-        <Link className="brand" to="/i/0/overview">
+        {view.schedule && <button className="catalog-mobile icon-button" aria-label="任务配置"
+          onClick={() => setMenu(true)}><Menu size={18}/></button>}
+        <Link className="brand" to={base + 'start'}>
           <i>
             <Sprout size={23} />
           </i>
@@ -266,7 +276,7 @@ export function App() {
           <CircleHelp />
         </button>
       </header>
-      <aside>
+      <aside aria-label="控制台">
         <small>控制台</small>
         {pages
           .filter(
@@ -275,13 +285,15 @@ export function App() {
               (p.path !== 'queue' && (runtime.goal === 'home' || ['overview', 'device'].includes(p.path))),
           )
           .filter((p) => p.path !== 'schedule' || view.schedule)
+          .filter((p) => p.path !== 'planner' || view.source === 'file')
           .filter((p) => view.game === 'apas' || ['queue', 'device'].includes(p.path))
           .map(({ Icon, path, label }) => (
-            <NavLink className="nav" key={path} to={base + path}>
+            <NavLink className="nav" key={path} end to={base + path}>
               <Icon size={18} />
               {runtime && path === 'overview' && !farm ? '设备总览' : label}
             </NavLink>
           ))}
+        {view.schedule && <TaskCatalog key={view.id} plan={view.schedule} base={base}/>}
         <footer>
           <span>
             <Radio size={16} /> 本机服务已连接
@@ -293,19 +305,18 @@ export function App() {
           )}
         </footer>
       </aside>
-      <main key={instance}>
-        <div className="hero">
+      {menu && view.schedule && <Dialog title="选择任务" close={() => setMenu(false)}>
+        <TaskCatalog plan={view.schedule} base={base} close={() => setMenu(false)}/>
+      </Dialog>}
+      <main key={instance} className={dashboard ? 'dashboard' : ''}>
+        {!dashboard && <div className="hero">
           <small>
             <House size={14} />
             {view.game.toUpperCase()}　/　{view.name}
           </small>
           <h1>{title}</h1>
           <span>
-            {page.path === 'schedule' && !other
-              ? view.source === 'demo'
-                ? '模拟巡检 · 仅在获得账号槽位后执行'
-                : view.schedule?.tasks.some(t => t.actions) ? '家园调度 · 实机收播已授权' : '设备巡检 · 种地仅预演'
-              : page.path === 'queue' || other
+            {page.path === 'queue' || other
                 ? node
                   ? '本机模拟调度 · ' + node.profiles.length + ' 个实例'
                   : '未启用调度'
@@ -316,7 +327,7 @@ export function App() {
                     '  UTC+8'
                   : view.currentTask}
           </span>
-        </div>
+        </div>}
         {runtime && ['device', 'overview'].includes(page.path) && <Lifecycle runtime={runtime} />}
         {runtime && !farm && page.path === 'overview' ? null : page.path === 'queue' || other ? (
           <Queue packet={packet} />
@@ -324,6 +335,8 @@ export function App() {
           <Device packet={packet} />
         ) : page.path === 'schedule' ? (
           <SchedulePage view={view} session={session} task={task} />
+        ) : page.path === 'planner' && view.source === 'file' ? (
+          <TaskConfig key="offline" data={view} session={session} task="HomeProduction" />
         ) : page.path === 'settings' ? (
           <TaskConfig data={view} session={session} />
         ) : !farm ? (
@@ -345,8 +358,9 @@ export function App() {
         <Dialog title="使用说明" close={() => setHelp(false)}>
           <p>观测设置仅影响本机数据展示和采样，不会启动游戏、播种或领取产物。</p>
           <p>
-            演示中的账号轮换采用模拟驱动，家园使用固定样例。任务计划根据快照核对状态，暂停调度后仍保留观测。离线快照保留文件内的游戏时间。
+            在「运行总览」启停调度，查看已启用的任务与运行日志。通过任务配置目录选择任一任务，包括未启用的任务。移动端点击左上角菜单打开目录。
           </p>
+          <p>暂停调度后仍保留采样。演示数据不会影响游戏。实机授权会话可以投种、领取整箱产物。</p>
           <p>
             地块按区块和格号排序，排列不代表地图位置。选择地块可查看当前阶段进度与预计成熟时间。无种子不代表可以播种。
           </p>

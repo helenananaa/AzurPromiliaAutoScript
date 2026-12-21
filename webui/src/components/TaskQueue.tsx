@@ -145,6 +145,9 @@ export function TaskQueue({ instance, data }: { instance: number; data: Schedule
         easing: 'cubic-bezier(.22, .61, .36, 1)',
       })
       source.style.pointerEvents = 'none'
+      source.removeAttribute('data-task')
+      source.setAttribute('aria-hidden', 'true')
+      source.inert = true
       body.appendChild(source)
       const animation = source.animate(
         [
@@ -169,54 +172,34 @@ export function TaskQueue({ instance, data }: { instance: number; data: Schedule
       animation.finished.then(() => source.remove()).catch(() => source.remove())
     }
   }, [data.tasks])
-  const labels = { running: '运行中', pending: '已到期', waiting: '已排期', disabled: '已停用' }
-  const tasks = data.tasks
-  function renderTask(task: QueueTask) {
-    const nextRun = task.nextRun?.slice(0,19).replace('T', ' ').trim()
+  const labels = { running: '执行中', pending: '待执行', waiting: '等待中', disabled: '停用' }
+  const tasks = data.tasks.filter(t => t.enabled || t.state === 'running')
+  // Preserve dispatch order within each state, independently of the catalog tree.
+  const sorted = (['running', 'pending', 'waiting'] as const).flatMap(s => tasks.filter(t => t.state === s))
+  function renderTask(task: QueueTask, index: number) {
     return (
-      <NavLink
-        key={task.name}
-        data-task={task.name}
-        className={({isActive})=>'rail-task-item '+task.state+(isActive?' selected':'')}
-        to={`/i/${instance}/schedule/${task.name}`}
-      >
+      <NavLink key={task.name} data-task={task.name}
+        className={({isActive}) => 'rail-task-item ' + task.state + (isActive ? ' selected' : '')}
+        to={'/i/' + instance + '/schedule/' + task.name}>
+        <span className="rail-position">{String(index + 1).padStart(2, '0')}</span>
         <div className="rail-task-main">
           <strong>{task.title}</strong>
-          {nextRun && <small>{nextRun}</small>}
+          <small>{task.state === 'running' ? '正在核验' : task.nextRun.slice(5, 19).replace('T', ' ')}</small>
         </div>
-        {
-          <span className={`rail-task-state ${task.state}`}>
-            {task.state === 'running' && (
-              <span className="thinking-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-            )}
-            <span className="state-label">{task.failures>=3 ? '失败暂停' : labels[task.state]}</span>
-          </span>
-        }
-        <ChevronRight size={13} />
+        <span className="rail-task-state">{labels[task.state]}</span>
+        <ChevronRight size={14}/>
       </NavLink>
     )
   }
-
   return (
     <div className="rail-task-list" ref={list}>
-      {['家园', '状态检查'].map((group, i) => {
-        const entries = tasks.filter(t => (t.group || '状态检查') === group)
-        if (!entries.length) return null
-        return (
-          <section className={'rail-queue-group category-' + i} aria-label={group} key={group}>
-            <div className="rail-task-heading">
-              <strong>{group}</strong>
-              <small>{entries.filter(t => t.enabled).length} / {entries.length} 已启用</small>
-            </div>
-            <div className="rail-queue-body">{entries.map(renderTask)}</div>
-          </section>
-        )
-      })}
-      {!tasks.length && <p className="empty">计划暂不可用</p>}
+      <div className="rail-task-heading"><strong>任务队列</strong><span>{tasks.length}</span><small>UTC+8</small></div>
+      <section className="rail-queue-group tasks" aria-label="已启用任务">
+        <div className="rail-queue-body">
+          {sorted.map(renderTask)}
+          {!tasks.length && <p className="queue-empty">尚未启用任务。请在任务配置中选择一项并启用。</p>}
+        </div>
+      </section>
     </div>
   )
 }

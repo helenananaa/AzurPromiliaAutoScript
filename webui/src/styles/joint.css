@@ -1,0 +1,26 @@
+.joint-preview {
+  padding: 15px;
+  margin: 12px 0 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  border-radius: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.joint-title, .joint-results details div {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap;
+}
+.joint-preview p { font-size: 13px; line-height: 1.6; margin: 4px 0; color: var(--muted); }
+.joint-preview a { display: inline-flex; align-items: center; color: var(--brand); font-size: 13px; }
+.joint-numbers {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px; margin: 12px 0; font-size: 12px; color: var(--muted);
+}
+.joint-numbers div { padding: 10px; background: var(--surface); border-radius: 9px; }
+.joint-numbers b { display: block; font-size: 17px; color: var(--accent); margin-top: 4px; }
+.joint-results { font-variant-numeric: tabular-nums; }
+.joint-results details { border-top: 1px solid var(--border); padding: 9px 0; }
+.joint-results details:first-of-type { margin-top: 10px; }
+.joint-results details div { font-size: 13px; padding: 5px 8px 0 15px; }
+.joint-results summary { cursor: pointer; font-weight: 550; }

@@ -4,6 +4,7 @@ import { App } from './app/App'
 import './styles/modern-palette.css'
 import './styles/console.css'
 import './styles/settings.css'
+import './styles/schedule.css'
 
 try {
   const preference = localStorage.getItem('apas.theme')
@@ -26,6 +27,6 @@ const router = createHashRouter([
       </main>
     ),
   },
-  { path: '*', element: <Navigate replace to="/i/0/overview" /> },
+  { path: '*', element: <Navigate replace to="/i/0/start" /> },
 ])
 createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />)

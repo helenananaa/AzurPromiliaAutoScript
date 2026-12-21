@@ -20,6 +20,10 @@ async function request<T>(path: string, signal?: AbortSignal, session?: string, 
 }
 export const bootstrap = () => request<Bootstrap>('bootstrap')
 export const readSettings = (id: number, signal: AbortSignal) => request<Settings>('settings/' + id, signal)
+export const previewJoint = (id: number, session: string, revision: string, changes: Change[], signal: AbortSignal) =>
+  request<import('./types').JointPlan>('settings/' + id, signal, session, {
+    revision, action: 'preview', confirmed: true, changes,
+  })
 export const saveSettings = (id: number, session: string, revision: string, changes: Change[]) =>
   request<{ message: string; revision: string }>('settings/' + id, undefined, session, {
     revision,

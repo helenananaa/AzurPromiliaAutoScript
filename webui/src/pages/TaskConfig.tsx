@@ -4,18 +4,21 @@ import { useBlocker } from 'react-router-dom'
 import { LockKeyhole, Save, Undo2, Settings2 } from 'lucide-react'
 import { readSettings, saveSettings } from '../api/client'
 import { htmlToPlainText } from '../app/htmlText'
-import type { Overview, Settings, Value } from '../api/types'
+import type { Field, Overview, Settings, Value } from '../api/types'
 import { FieldInput } from '../components/FieldInput'
 import { Dialog } from '../components/Dialog'
+import { JointPreview } from '../components/JointPreview'
 
 export function TaskConfig({
   data,
   session,
   task = 'Home',
+  onDirty,
 }: {
   data: Overview
   session: string
   task?: string
+  onDirty?: (dirty: boolean) => void
 }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -26,6 +29,10 @@ export function TaskConfig({
   const [attempt, setAttempt] = useState(0)
   const changes = Object.entries(edits).map(([path, value]) => ({ path, value }))
   const dirty = changes.length > 0
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [onDirty, dirty])
   const stale = loaded && loaded.revision !== data.config_revision
   const blocker = useBlocker(dirty)
   const revision = dirty && loaded ? loaded.revision : data.config_revision
@@ -104,9 +111,39 @@ export function TaskConfig({
   const target = Number(val('Orders')) * Number(val('Cost'))
   const shortage = Math.max(0, target - Number(val('Stock')))
   const allowEdit = panel.groups.some((group) => group.items.some((item) => item.editable))
+  const joint = val('Mode') === 'joint' || (data.source === 'file' && task === 'HomeProduction')
+  const production = task === 'HomeProduction'
+  function shown(f: Field) {
+    const group = f.path.split('.')[1]
+    if (group === 'Joint' || group === 'JointFarm') return joint
+    if (!joint || f.arg === 'Mode') return true
+    return group !== 'Materials' && f.arg !== 'Seed'
+  }
+  const enable = fields.find(f => f.path === task + '.Scheduler.Enable')
+  function edit(field: Field, next: Value) {
+    setSaved('')
+    setEdits(prev => {
+      const result = { ...prev }
+      if (next === field.value) delete result[field.path]
+      else result[field.path] = next
+      return result
+    })
+  }
   return (
     <section className="task-config-settings panel">
-      <div className="page-title">
+      {enable ? (
+        <div className="task-enable">
+          <div>
+            <label htmlFor={enable.path}>{enable.title}</label>
+            <small>{enable.help}</small>
+          </div>
+          <div className="field-control">
+            <FieldInput id={enable.path} value={edits[enable.path] ?? enable.value}
+              label={enable.title} type={enable.type} disabled={inactive || !enable.editable}
+              options={[]} translateOption={String} onChange={value => edit(enable, value)}/>
+          </div>
+        </div>
+      ) : <div className="page-title">
         <Settings2 size={21} />
         <h2>{panel.title}</h2>
         <code>{panel.name}</code>
@@ -116,7 +153,7 @@ export function TaskConfig({
             只读
           </span>
         )}
-      </div>
+      </div>}
       {stale && dirty ? (
         <div className="warning">
           配置已被更新。草稿保留在本页，请核对后重载。
@@ -131,12 +168,14 @@ export function TaskConfig({
       ) : (
         <p className="muted">
           {allowEdit ? loaded.note + (live ? ' 本机会话允许自动领取和消耗种子。' :
-            task === 'HomeProduction' ? ' 仅计算生产备料，不自动下单。' :
+            production ? (joint && data.source !== 'file' ?
+              ' 不自动下单。保存的联合条件也会影响已启用的联合选种。' : ' 仅计算生产备料，不自动下单。') :
             ' 设置仅影响观测或预演，不会触发游戏操作。') : '当前配置只读。'}
         </p>
       )}
       {invalid ? <p className="warning">{invalid.title}须为 {invalid.bounds?.join('–')} 的整数。</p> :
-        val('Mode') === 'joint' ? <p className="warning">联合最优策略待接入，当前不会执行。</p> :
+        joint ? <JointPreview key={JSON.stringify([revision, edits])} data={data} session={session}
+          revision={loaded.revision} changes={changes} production={production} disabled={inactive}/> :
         task === 'HomeProduction' ? <div className="farm-budget">
           <span>需求 <b>{target}</b></span><span>原料缺口 <b>{shortage}</b></span>
           <span>折合 <b>{Math.ceil(shortage / Number(val('Yield')))}</b> 株</span>
@@ -147,10 +186,10 @@ export function TaskConfig({
           <small>{status || (preview ? '按库存预估，提交前还将核对仓库和地块。' : '已达保留量或无空地')} · 物品号 {item}</small>
         </div>}
       <div className="task-config-settings-inner">
-        {panel.groups.map((group) => (
+        {[...panel.groups].filter(group => group.items.some(shown)).sort((a,b) => Number(a.group_name === 'Scheduler') - Number(b.group_name === 'Scheduler')).map((group) => (
           <section className={'config-group group-' + group.group_name} key={group.group_name}>
-            <h3>{group.group_title}</h3>
-            {group.items.map((field) => {
+            <h3>{joint && group.group_name === 'Materials' ? '生产策略' : group.group_title}</h3>
+            {group.items.filter(field => field !== enable && shown(field)).map((field) => {
               const { path, title: label, help } = field
               const value = edits[path] ?? field.value
               const readonly = !field.editable
@@ -159,11 +198,12 @@ export function TaskConfig({
                   <div className="field-label">
                     <label htmlFor={path}>{label}</label>
                     {field.native && <span className="small-label">系统管理</span>}
-                    {help && help !== 'help' && help !== field.arg && <p>{htmlToPlainText(help)}</p>}
-                    <div className="field-meta">
+                    {help && help !== 'help' && help !== field.arg && <p>{joint && field.arg === 'Reserve' ?
+                      '每种种子、每个品阶分别保留，已排队的不计入库存。' : htmlToPlainText(help)}</p>}
+                    {!enable && <div className="field-meta">
                       <code>{field.arg}</code>
                       <span>{field.evidence}</span>
-                    </div>
+                    </div>}
                   </div>
                   <div className="field-control">
                     {readonly ? (
@@ -180,15 +220,7 @@ export function TaskConfig({
                         translateOption={(option) =>
                           field.options.find((pair) => pair[0] === option)?.[1] || String(option)
                         }
-                        onChange={(next) => {
-                          setSaved('')
-                          setEdits((prev) => {
-                            const result = { ...prev }
-                            if (next === field.value) delete result[path]
-                            else result[path] = next
-                            return result
-                          })
-                        }}
+                        onChange={(next) => edit(field, next)}
                       />
                     )}
                   </div>
@@ -230,13 +262,14 @@ export function TaskConfig({
               <button className="button" disabled={busy} onClick={() => setConfirming(false)}>
                 取消
               </button>
-            <button className="button primary" disabled={inactive || !!invalid} onClick={submit}>
+              <button className="button primary" disabled={inactive || !!invalid} onClick={submit}>
                 确认保存
               </button>
             </>
           }
         >
           {live && <p className="warning">启用后会按计划向游戏发送操作，可能消耗种子或领取整箱产物。</p>}
+          {production && joint && data.source !== 'file' && <p>这些条件也会用于自动种地的联合选种。仅试算不会触发操作。</p>}
           {changes.map((c) => {
             const field = panel.groups.flatMap((g) => g.items).find((f) => f.path === c.path)!
             const label = (v: Value) =>
