@@ -156,7 +156,7 @@ def test_device_preview_and_joint_mode_cannot_send_input(monkeypatch):
     hub = configure(ConsoleHub([d]))
     assert hub.mode == "automation"
     d.plan.store.values["AutoFarm.Strategy.Mode"] = "joint"
-    assert "尚未接入" in d.plan.execute("AutoFarm").detail
+    assert "缺少生产观测" in d.plan.execute("AutoFarm").detail
     action.assert_not_called()
 
 

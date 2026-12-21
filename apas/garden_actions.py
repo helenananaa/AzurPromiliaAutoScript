@@ -171,19 +171,32 @@ class ScheduledReader(SessionReader):
     def _input(self, gesture):
         self.guard()
         values = self.store.values
+        expected = getattr(self, "joint_values", None)
         require(self.driver.farm_actions and values[MASTER] and values["AutoFarm.Scheduler.Enable"]
-                and Strategy.read(values) == self.rule, "task stopped")
+                and (values is expected if expected is not None else Strategy.read(values) == self.rule),
+                "task stopped")
         super()._input(gesture)
 
 
-def dispatch(source, rule, store):
+def dispatch(source, rule, store, *, joint=None):
     phase = "家园核对"
     evidence = []
     try:
         reader = ScheduledReader(source.driver, store, rule)
+        if joint:
+            reader.joint_values, planned = joint
         s = reader.sample()
         require(pages(s) == HUD, "not on home HUD")
-        choice = decide(project(s["farm"]), rule)
+        current_farm = project(s["farm"])
+        if joint:
+            def key(f):
+                return (f["stock"], f["economy"], f["queue"], f["pending"], f["workers"],
+                        [(p["block"], p["grid"], p["available"], (p["crop"] or {}).get("name"))
+                         for p in f["plots"]])
+            if (not 0 <= current_farm["server"] - planned["server"] <= 30
+                    or key(planned) != key(current_farm)):
+                return Result(True, "联合规划后家园状态已变化，等待重算", 10)
+        choice = decide(current_farm, rule)
         pending = batch(s)
         if not choice.count and not (rule.collect and pending[1]):
             return Result(True, choice.detail, choice.review)
@@ -196,6 +209,9 @@ def dispatch(source, rule, store):
             phase = "核对领取"
             job.claim(pending, prior=True)
             evidence.append(f"已领 {sum(pending[1].values())} 件，经验 +{pending[2]}")
+            if joint:
+                job.return_to_hud()
+                return Result(True, evidence[0] + " · 领取后重新规划", 10)
         choice = decide(project(reader.sample()["farm"]), rule)
         if choice.count:
             phase = "选择种子"

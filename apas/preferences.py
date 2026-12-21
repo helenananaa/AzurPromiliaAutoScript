@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from autoscript.agent.state import fingerprint
+from autoscript.files import ConsoleError
 from autoscript.scheduler import TaskPlan, Result
 from autoscript.settings import Field, Schema, SettingsStore
 
@@ -11,7 +12,7 @@ from .tasks import TITLES, inspect_home, panels
 from .garden import HOME_TASKS, GROUPS, Strategy, decide, materials
 
 
-def schema(device: bool, scheduled=False, live=False):
+def schema(device: bool, scheduled=False, live=False, offline=False):
     groups = {
         "Fields": (
             "农田",
@@ -49,10 +50,28 @@ def schema(device: bool, scheduled=False, live=False):
                 ),
             },
         )
-    return Schema({"Home": ("家园观测", groups), **(panels(device, live) if scheduled else {})})
+    tasks = panels(device, live) if scheduled else {}
+    if offline:
+        forms = panels(False)
+        production = forms["HomeProduction"][1]
+        seed = forms["AutoFarm"][1]["Strategy"][1]
+        tasks["HomeProduction"] = ("联合规划", {
+            "SeedBudget": ("离线种植预算", {k: seed[k] for k in ("Batch", "Reserve")}),
+            "Joint": production["Joint"],
+        })
+    return Schema({"Home": ("家园观测", groups), **tasks})
 
 
 class HomeSettings(SettingsStore):
+    @staticmethod
+    def preview(snapshot, values):
+        from .joint import solve_home
+        if "HomeProduction.SeedBudget.Batch" in values:
+            values = schema(False, True).defaults | values
+            for key in ("Batch", "Reserve"):
+                values["AutoFarm.Strategy."+key] = values["HomeProduction.SeedBudget."+key]
+        return solve_home(snapshot.payload.get("farm"), values)
+
     def describe(self):
         doc = super().describe()
         for panel in doc["panels"]:
@@ -90,6 +109,32 @@ def execute_task(name, source, store, live):
     farm = source.snapshot().payload.get("farm")
     if not farm:
         return Result(False, "未取得家园快照")
+    group = "AutoFarm.Strategy" if name == "AutoFarm" else "HomeProduction.Materials"
+    if values[group + ".Mode"] == "joint":
+        from .joint import solve_home
+        try:
+            plan = solve_home(farm, values)
+        except ConsoleError as exc:
+            return Result(False, str(exc))
+        if store.values is not values:
+            return Result(True, "求解期间设置已更新，等待重算", 10)
+        summary = f"联合规划 · {plan['hours']} 小时预计售额 {plan['value']:,.0f} · "
+        if name == "HomeProduction":
+            products = "、".join(f"{x['name']} × {x['count']}" for x in plan["sales"][:3])
+            return Result(True, summary + (products or "没有可售产物") + " · 仅试算")
+        rule = Strategy.read(values)
+        if not live or not values["AutoFarm.JointFarm.Follow"]:
+            return Result(True, "预演 · " + summary + plan["reason"])
+        pick = plan["pick"]
+        if not pick and not (rule.collect and farm["pending"]):
+            return Result(True, summary + plan["reason"])
+        from .garden_actions import dispatch
+        # A claim changes the material balance. Never use a pre-claim plan to sow.
+        if pick and not 1 <= pick["count"] <= rule.batch:
+            return Result(False, "联合规划超出单批上限，停止投种")
+        selected = replace(rule, mode="manual", item=pick["item"] if pick else rule.item,
+                           batch=pick["count"] if pick else 0)
+        return dispatch(source, selected, store, joint=(values, farm))
     if name == "HomeProduction":
         return Result(True, materials(farm, values))
     rule = Strategy.read(values)
@@ -114,7 +159,8 @@ def configure(hub, directory: Path | None = None):
         if live:
             hub.mode = "automation"
         store = HomeSettings(
-            schema(device, scheduled, live), directory.resolve() / filename if directory else None
+            schema(device, scheduled, live, offline=inst.source == "file"),
+            directory.resolve() / filename if directory else None
         )
         channel.settings = store
         if scheduled:

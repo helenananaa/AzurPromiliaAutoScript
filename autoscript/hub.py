@@ -129,6 +129,23 @@ class ConsoleHub:
         self.node = node
         self._lock = RLock()
 
+    def preview(self, index, command):
+        """Run a read-only draft calculation without holding the hub lock during the solve."""
+        from .files import check
+        with self._lock:
+            check(0 <= index < len(self.channels), "实例不存在")
+            channel = self.channels[index]
+            store = channel.settings
+            preview = getattr(store, "preview", None)
+            check(preview and "HomeProduction" in store.schema.panels, "当前实例不支持试算")
+            check(store.revision == command["revision"], "设置已更新，请重新加载")
+            values = store.values.copy()
+            if command["changes"]:
+                store.schema.document(values).apply(command["changes"])
+                values.update({c["path"]: c["value"] for c in command["changes"]})
+            snapshot = channel.instance.snapshot()
+        return preview(snapshot, values)
+
     def config(self, index, command=None):
         with self._lock:
             if not 0 <= index < len(self.channels) or not self.channels[index].settings:

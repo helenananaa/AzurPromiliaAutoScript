@@ -20,7 +20,7 @@ def seed_name(item):
 
 
 OPTIONS = tuple((str(i), f"{seed_name(i)} · {i}") for i in SEEDS)
-MODES = (("manual", "手动策略"), ("joint", "联合最优 · 等待接入"))
+MODES = (("manual", "手动策略"), ("joint", "联合规划 · 星原档案室"))
 PREVIEW = "仅计算计划"
 
 
@@ -38,12 +38,15 @@ def add_garden_fields(result, live):
             old = scheduler[key]
             scheduler[key] = Field(old.title, help_text, old.default, old.options, evidence="实机调度")
     groups["Strategy"] = ("种植策略", {
-        "Mode": Field("策略模板", "联合策略未接入时停止分派，不回退到手动策略。", "manual", MODES, evidence=effect),
+        "Mode": Field("策略模板", "联合规划使用家园生产的求解条件，逐批选种。没有可用方案时不投种。", "manual", MODES, evidence=effect),
         "Seed": Field("种子与品阶", "只投选中的物品号。库存不足不购买、不用其他品阶替代。", "310001", OPTIONS, evidence=effect),
         "Batch": Field("每批上限", "单次存入 1–12 颗，按可用库存和候选地块缩减。", "1", bounds=(1, 12), evidence=effect),
         "Reserve": Field("库存保留", "该物品号至少保留的颗数，已入队的种子不计入背包。", "5", bounds=(0, 999999), evidence=effect),
         "Collect": Field("领取收获箱", "一键领取小屋整批产物，包括其他作物。关闭后有待领物时暂停投种。", False,
                          evidence="实机会领取物品" if live else effect),
+    })
+    groups["JointFarm"] = ("联合规划 · 收播", {
+        "Follow": Field("执行联合选种", "默认只试算。仅在授权实机收播且调度开启时，允许按建议投种或领取。", False, evidence=effect),
     })
     production = result["HomeProduction"][1]
     production["Materials"] = ("生产备料 · 手动配方", {
@@ -53,6 +56,27 @@ def add_garden_fields(result, live):
         "Cost": Field("每份原料数量", "手动填写配方消耗。", "1", bounds=(1, 9999), evidence=PREVIEW),
         "Stock": Field("现有原料", "手动填写已收获的可用原料，与种子库存分开计算。", "0", bounds=(0, 999999), evidence=PREVIEW),
         "Yield": Field("预计单株产量", "用于估算补种颗数，实际产量受地块和加成影响。", "4", bounds=(1, 999), evidence=PREVIEW),
+    })
+    production["Joint"] = ("联合规划 · 与自动种地共用", {
+        "Hours": Field("规划时长", "从本次采样起，按可用田地、种子和设施估算。",
+                       "8", tuple((str(h), f"{h} 小时") for h in (2, 4, 8, 12, 24)), evidence=PREVIEW),
+        "Price": Field("售价依据", "今日行情只获取公开报价。等涨价按可涨价品种加价 35% 试算。",
+                       "base", (("base", "基础价"), ("market", "今日行情"), ("peak", "等涨价试算")), evidence=PREVIEW),
+        "Menu": Field("料理范围", "只考虑已核实科技的配方。口粮单独预留。",
+                      "gold", (("gold", "两道金菜"), ("purple", "金菜和紫菜"), ("all", "全部已核实料理")), evidence=PREVIEW),
+        "Craft": Field("计入工艺品", "仅使用背包现有材料，不预支未来的矿产或牧场产物。", True, evidence=PREVIEW),
+        "Bonus": Field("估算科技增产", "只按已读到的增产科技计算期望值。部分空岗加成尚未实测，默认不计。", False, evidence=PREVIEW),
+        "Staff": Field("加工派驻假设", "可假设手工、燃火各一只，在磨坊、工作室、料理铺和熔炼铺比较是否值得派驻。只影响试算，不调整工位。",
+                       "0", (("0", "按空岗计算"), ("30", "各 30 分"), ("50", "各 50 分"),
+                             ("80", "各 80 分")), evidence=PREVIEW),
+        "Busy": Field("已有加工队列", "预计释放时间为手动假设，排队中的产物不计入库存。",
+                      "skip", (("skip", "排除忙碌设施"), ("2", "预计 2 小时后可用"),
+                               ("4", "预计 4 小时后可用"), ("8", "预计 8 小时后可用")), evidence=PREVIEW),
+        "Food": Field("饱腹储备目标", "餐桌余额和背包小份波波饼不足时，优先预留普通金麦或建议补种。0 表示不设目标。",
+                      "3000", bounds=(0, 999999), evidence=PREVIEW),
+        "Grade": Field("最高种子品阶", "只约束新播种子，不替换已种作物。", "1",
+                       tuple((str(i), GRADES[i]) for i in range(1, 6)), evidence=PREVIEW),
+        "Limit": Field("预计售出件数上限", "0 表示不限。仅供规划，不会实际出售。", "0", bounds=(0, 999999), evidence=PREVIEW),
     })
 
 
@@ -79,9 +103,9 @@ class Decision:
 
 
 def decide(farm, rule):
-    """Shared policy boundary for preview, live execution and a future joint planner."""
+    """Only a resolved item can be passed to the bounded deposit path."""
     if rule.mode != "manual":
-        return Decision(0, "联合最优策略尚未接入，保留手动参数，不执行")
+        return Decision(0, "尚无联合选种结果，不执行")
     name, grade = SEEDS[rule.item]
     label = seed_name(rule.item)
     rows = [s for s in farm["stock"] if s["item"] == rule.item]
@@ -109,7 +133,7 @@ def materials(farm, values):
     def get(key):
         return values["HomeProduction.Materials." + key]
     if get("Mode") != "manual":
-        return "联合最优策略尚未接入，未下单"
+        return "尚无联合生产结果，未下单"
     name = SEEDS[int(get("Seed"))][0]
     need = int(get("Orders")) * int(get("Cost"))
     short = max(0, need - int(get("Stock")))
