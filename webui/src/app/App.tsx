@@ -65,7 +65,7 @@ function Queue({ packet }: { packet: Packet }) {
           槽位 {node.used} / {node.slots}
         </b>
       </div>
-      <p>演示使用模拟驱动，槽位会自动交接。家园样例保持不变。</p>
+      <p>{location.pathname.startsWith('/apas/') ? '本页列出星原实例。全部游戏及共享槽位请查看本机总览。' : '演示使用模拟驱动，槽位会自动交接。家园样例保持不变。'}</p>
       <div className="scroll">
         <table className="queue">
           <thead>
@@ -245,12 +245,14 @@ export function App() {
       <header>
         {view.schedule && <button className="catalog-mobile icon-button" aria-label="任务配置"
           onClick={() => setMenu(true)}><Menu size={18}/></button>}
-        <Link className="brand" to={base + 'start'}>
+        {location.pathname.startsWith('/apas/') ? (
+          <a href="/" className="brand" aria-label="返回本机总览" style={{fontSize: 15}}>← 总览 · APAS</a>
+        ) : <Link className="brand" to={base + 'start'}>
           <i>
             <Sprout size={23} />
           </i>
           APAS
-        </Link>
+        </Link>}
         <InstanceTabs instances={packet.instances} />
         <span className="source">
           <Eye size={15} />
@@ -264,7 +266,7 @@ export function App() {
             setDark(!dark)
             document.documentElement.dataset.theme = theme
             try {
-              localStorage.setItem('apas.theme', theme)
+              localStorage.setItem(location.pathname.startsWith('/apas/') ? 'autoscript.theme' : 'apas.theme', theme)
             } catch {
               /* optional preference */
             }
@@ -300,7 +302,7 @@ export function App() {
           </span>
           {node && (
             <Link to={base + 'queue'}>
-              模拟槽位　{node.used} / {node.slots}
+              {location.pathname.startsWith('/apas/') ? '共享槽位' : '模拟槽位'} {node.used} / {node.slots}
             </Link>
           )}
         </footer>

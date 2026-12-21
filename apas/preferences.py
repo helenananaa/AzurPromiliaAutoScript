@@ -155,7 +155,8 @@ def configure(hub, directory: Path | None = None):
         identity = inst.device_binding if device else inst.key
         filename = fingerprint([inst.game, inst.source, identity]) + ".json"
         scheduled = device or (hub.node is not None and hub.mode == "demo")
-        live = bool(device and getattr(getattr(inst, "driver", None), "farm_actions", False))
+        # Shared host sessions must never inherit an independent session's input authority.
+        live = bool(device and not hub.shared and getattr(getattr(inst, "driver", None), "farm_actions", False))
         if live:
             hub.mode = "automation"
         store = HomeSettings(

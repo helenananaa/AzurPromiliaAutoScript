@@ -1,5 +1,9 @@
 # 控制台来源和维护边界
 
+队列、设备选择和命令执行器沿用原导入路径。宿主环境使用 AutoScriptCore 0.1.0，依赖哈希见 [requirements-core.txt](../requirements-core.txt)。没有安装核心库的独立环境从 [内置兼容目录](../autoscript/_standalone/) 加载下列历史实现。统一宿主在 `/apas/` 挂载同一套前端，见[安装和运行说明](../docs/console.zh-CN.md#作为-autoscriptcore-插件运行)。
+
+[共享 MuMu 适配](../apas/shared.py)使用原有的单轮生命周期和回执核验，每次获准启动后创建新会话。主机命令行逐个授权编号，观测设置接口不能授予启动或关机权限。以下内容记录首次提取时的来源。
+
 2026-12-21 从 [helenananaa/AzurLaneAutoScript-Headless](https://github.com/helenananaa/AzurLaneAutoScript-Headless) 的本地分支 `codex/alas-agent-queue` 提取，基准为 `d6210e328e38efa72bdffdedce27518ef10285c2`。此提交在本地工作树核对，未假定已推送。保留各贡献者版权，许可文本见 [GPL v3](../LICENSE)。
 
 | APAS 路径 | 基准路径和变更 |

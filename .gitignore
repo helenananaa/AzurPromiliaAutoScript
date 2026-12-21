@@ -52,6 +52,7 @@ local.properties
 
 # APAS local console
 !requirements-console.txt
+!requirements-core.txt
 !webui/package.json
 !webui/package-lock.json
 !webui/tsconfig.json
