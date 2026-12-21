@@ -1,0 +1,185 @@
+"""Public farm projection and a single shared, read-only poller per device."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from threading import Event, Lock, Thread
+
+from autoscript.agent.state import fingerprint
+from autoscript.hub import Snapshot
+from lab.vulkan_layer.farm import Reader, inspect_model, integer, same_session, show
+
+from .tasks import FarmChanges
+
+
+def _number(value):
+    return value if integer(value) else None
+
+
+def _flag(value):
+    return value if type(value) is int and value in (0, 1) else None
+
+
+def _name(value):
+    return value[:48] if isinstance(value, str) and value.strip() else None
+
+
+def project(farm):
+    """Whitelist display fields, never copy raw UI, device IDs or observer data."""
+    summary = show(farm)
+    fields, hut = inspect_model(farm)
+    crops = {row["slot"]: row for row in summary["crops"]}
+    plots = []
+    for field in sorted(fields, key=lambda b: (b["block"], b["grid"])):
+        row = crops.get(field["slot"])
+        plot = {"block": field["block"], "grid": field["grid"], "crop": None}
+        if row:
+            plot["crop"] = {
+                "name": _name(row["name"]),
+                "grade": _number(row["grade"]),
+                "state": row["state"],
+                "water": [_number(n) for n in row["water"]],
+                "needs_water": _flag(row["needs_water"]),
+                "worker": _flag(row["worker"]),
+                "finish": row["finish"],
+                "remaining": row["remaining_s"],
+                "progress": row["stage_pct"],
+            }
+        plots.append(plot)
+    stock = [
+        {
+            "item": s["item"],
+            "quantity": s["quantity"],
+            "name": _name(s["name"]),
+            "grade": _number(s["grade"]),
+        }
+        for s in summary["stock"]
+    ]
+
+    # show() totals by item ID. Preserve the actual order and repeated stacks here.
+    def stacks(key):
+        return [{"item": s["item"], "quantity": s["quantity"]} for s in hut[key]]
+
+    return {
+        "at": summary["at"],
+        "plots": plots,
+        "stock": stock,
+        "queue": stacks("queue"),
+        "pending": stacks("pending"),
+        "exp": _number(summary["exp"]),
+        "workers": [_flag(v) for v in summary["workers"]],
+    }
+
+
+@dataclass(frozen=True)
+class StaticInstance:
+    label: str
+    view: Snapshot
+    key: str = "home"
+    source: str = "file"
+    game: str = "apas"
+
+    def snapshot(self):
+        return self.view
+
+
+def from_file(path: Path):
+    with path.open("rb") as stream:
+        data = stream.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise ValueError("文件过大")
+    raw = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(raw, dict):
+        raise TypeError("需要单份家园快照")
+    farm = project(raw.get("farm", raw))
+    return StaticInstance("家园快照", Snapshot("idle", "离线快照", {"farm": farm}))
+
+
+class LiveInstance:
+    """Only the poller calls Reader.sample. Expire successful samples even if ADB hangs."""
+
+    game = "apas"
+    source = "device"
+    ttl = 8
+
+    def __init__(self, key, label, adb, serial, *, clock=time.monotonic):
+        self.key, self.label = key, label
+        self._adb, self._serial, self._clock = adb, serial, clock
+        self.device_binding = fingerprint([serial])
+        self.interval = lambda: 2
+        self.plan = None
+        self.changes = FarmChanges()
+        self._stop = Event()
+        self._lock = Lock()
+        self._last = None
+        self._view = Snapshot("starting", "正在连接观察器")
+        self._thread = Thread(target=self._run, daemon=True, name=f"observer-{key}")
+
+    def read_sample(self):
+        return Reader(self._adb, self._serial).sample()
+
+    def poll(self):
+        started = self._clock()
+        try:
+            sample = self.read_sample()
+            # Reader validates uptime, foreground, process, scene and renderer.
+            # Retain only clock/session markers for the next coherence check.
+            marker = {
+                k: sample[k] for k in ("pid", "sampled_tid", "frame", "generation", "monotonic_ms")
+            }
+            if not all(integer(n) for n in marker.values()):
+                raise ValueError("invalid observer counters")
+            marker["farm"] = {"server": sample["farm"]["server"]}
+            if self._last and self._last["pid"] == marker["pid"]:
+                same_session(self._last, marker)
+            farm = project(sample["farm"])
+            if self._last is None or self._last["pid"] != marker["pid"]:
+                self.changes = FarmChanges()
+            self._last = marker
+            view = Snapshot(
+                "running",
+                "家园已核验",
+                {
+                    "farm": farm,
+                    "backend": "null_trial",
+                    "generation": marker["generation"],
+                    "sampled_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                },
+            )
+        except (OSError, subprocess.SubprocessError):
+            view = Snapshot("error", "设备或观察器连接失败，请检查 ADB 与游戏进程")
+        except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RecursionError):
+            view = Snapshot("unknown", "未能核验家园，请检查前台、空渲染观察器和快照时效")
+        with self._lock:
+            self._view, self._started = view, started
+
+    def snapshot(self):
+        with self._lock:
+            if self._view.status == "running" and self._clock() - self._started >= self.ttl:
+                return Snapshot("unknown", "家园快照已过期，等待重新核验")
+            return self._view
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.poll()
+            if self.plan and not self._stop.is_set():
+                view = self.snapshot()
+                if view.status == "running" and self.plan.enabled:
+                    self.changes.observe(view.payload["farm"], self.plan)
+                else:
+                    self.changes = FarmChanges()
+                self.plan.tick()
+            self._stop.wait(self.interval())
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()

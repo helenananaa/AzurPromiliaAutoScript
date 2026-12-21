@@ -1,0 +1,213 @@
+.page-title {
+  gap: 11px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.page-title h2 {
+  font-size: 19px;
+}
+.page-title .count {
+  margin-left: auto;
+}
+.page-title svg {
+  color: var(--brand);
+}
+.config-group {
+  margin-bottom: 16px;
+  background: var(--surface);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.config-group h3 {
+  margin: 0;
+  padding: 12px 17px;
+  background: var(--surface-muted);
+  font-size: 14px;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 35%);
+  align-items: center;
+  gap: 20px;
+  padding: 16px 18px;
+}
+.field-row + .field-row {
+  border-top: 1px solid var(--border);
+}
+.field-label label {
+  font-weight: 550;
+  font-size: 14px;
+}
+.field-label p {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: var(--muted);
+  font-size: 13px;
+}
+.field-label,
+.field-control {
+  overflow-wrap: anywhere;
+}
+.field-control {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.field-control output {
+  font-size: 13px;
+  text-align: right;
+  white-space: pre-wrap;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.field-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.field-meta code {
+  font-size: 11px;
+}
+.field-meta span:before {
+  content: '·';
+  margin-right: 8px;
+}
+.small-label {
+  margin-left: 8px;
+  color: var(--brand);
+  font-size: 11px;
+}
+.field-row.changed {
+  background: color-mix(in srgb, var(--tint) 35%, var(--surface));
+}
+.field-control [data-slot='switch'] {
+  width: 40px;
+  min-width: 40px;
+  height: 23px;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 30%, var(--surface));
+  border-radius: 99px;
+  padding: 3px;
+  display: block;
+}
+[data-slot='switch-thumb'] {
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #182c4430;
+  transition: transform 0.16s;
+}
+.field-control [data-state='checked'][data-slot='switch'] {
+  background: var(--brand);
+}
+[data-state='checked'] [data-slot='switch-thumb'] {
+  transform: translateX(17px);
+}
+.save-bar {
+  justify-content: flex-end;
+  gap: 20px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+  padding: 12px 0 2px;
+}
+.button {
+  padding: 8px 16px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+.button.primary {
+  background: var(--brand);
+  color: var(--surface);
+  border-color: transparent;
+}
+.button.danger {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+  border-color: transparent;
+}
+.button:not(:disabled):hover {
+  filter: brightness(0.95);
+}
+
+.page-title,
+.save-bar,
+.text-button,
+.button,
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dialog-footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.field-control select {
+  background: var(--surface);
+  color: var(--text);
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-width: 100%;
+  font: inherit;
+}
+.field-label p {
+  margin-bottom: 0;
+}
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: var(--surface);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.warning,
+.low-stock {
+  color: var(--gold);
+  background: var(--grain);
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin: 0 8px 12px 0;
+}
+.warning button {
+  font-weight: 600;
+  text-decoration: underline;
+}
+@media (max-width: 660px) {
+  .field-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 13px;
+  }
+  .field-control {
+    justify-content: flex-start;
+  }
+  aside {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .nav {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .save-bar,
+  .dialog-footer {
+    flex-wrap: wrap;
+  }
+}

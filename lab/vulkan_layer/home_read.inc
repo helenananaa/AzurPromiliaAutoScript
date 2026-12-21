@@ -45,11 +45,16 @@ Obj read(Obj c, Obj obj, const char* name, int32_t* value=nullptr) {
 Obj get(Obj obj, const char* name, int32_t* value=nullptr) {
     return read(klass(obj),obj,name,value);
 }
-// Project only cultivation UI labels. A projected pivot is not a hit-test.
+// Project only the selected navigation/cultivation controls. A pivot is not a hit-test.
 void addPoint(std::string& out, Obj text, Obj transform) {
     const auto start=out.rfind("{\"name\":");
     if (!transform || start==std::string::npos ||
         (out.find("/pageHomeCrop",start)==std::string::npos &&
+#ifdef APAS_NAV_READ
+         out.find("/pagePlatformLogin/",start)==std::string::npos &&
+         out.find("/pageCommonTip/",start)==std::string::npos &&
+         out.find("/pageMainCity/",start)==std::string::npos &&
+#endif
          out.find("/pageHomeCenter",start)==std::string::npos &&
          out.find("/PageHomeReapRewards",start)==std::string::npos)) return;
     auto pos=get(transform,"get_position");

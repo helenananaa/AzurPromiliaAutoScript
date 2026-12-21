@@ -1,0 +1,167 @@
+"""ALAS ConsoleHub adaptation for game observation and local preferences."""
+
+from __future__ import annotations
+
+import secrets
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime
+from threading import RLock
+from typing import Protocol
+
+from .agent.node import LocalAgent
+
+STATES = {
+    "busy": "running",
+    "draining": "stopping",
+    "blocked": "unknown",
+    "idle": "idle",
+    "sleeping": "sleeping",
+    "queued": "queued",
+    "paused": "paused",
+    "starting": "starting",
+    "failed": "failed",
+}
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    status: str
+    detail: str
+    payload: dict = field(default_factory=dict)
+
+
+class Instance(Protocol):
+    key: str
+    game: str
+    label: str
+    source: str
+
+    def snapshot(self) -> Snapshot:
+        """Return cached data without performing any device I/O."""
+        ...
+
+
+class Channel:
+    """Keep a bounded event history with independent cursors for readers."""
+
+    def __init__(self, instance: Instance, index: int):
+        self.instance = instance
+        self.settings = None
+        self.plan = None
+        self._schedule = None
+        self.id = index
+        self._logs = deque(maxlen=1000)
+        self._sequence = 0
+        self._revision = ""
+        self._view = None
+        self._event = None
+
+    def observe(self, row):
+        view = self.instance.snapshot()
+        status = STATES[row["phase"]] if row else view.status
+        summary = {
+            "id": self.id,
+            "key": self.instance.key,
+            "name": self.instance.label,
+            "game": self.instance.game,
+            "status": status,
+            "currentTask": view.detail,
+        }
+        event = (status, view.detail)
+        if event != self._event:
+            self.log(status, view.detail)
+            self._event = event
+        schedule = self.plan.status() if self.plan else None
+        if schedule:
+            previous = self._schedule["history"] if self._schedule else []
+            recent = schedule["history"]
+            for receipt in reversed(recent):
+                if receipt not in previous:
+                    self.log(
+                        "idle" if receipt["success"] else "failed",
+                        self.plan.titles[receipt["name"]] + " · " + receipt["detail"],
+                    )
+        self._schedule = schedule
+        current = (view, status, self.settings.revision if self.settings else None, schedule)
+        if current != self._view:
+            self._revision = secrets.token_urlsafe(12)
+            self._view = current
+        return summary
+
+    def log(self, status, message):
+        self._sequence += 1
+        self._logs.append(
+            {
+                "id": self._sequence,
+                "level": status,
+                "text": message,
+                "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            }
+        )
+
+    def state(self, summary, after):
+        reset = after > self._sequence or after < self._logs[0]["id"] - 1
+        entries = [line for line in self._logs if reset or line["id"] > after]
+        return {
+            **summary,
+            "revision": self._revision,
+            "source": self.instance.source,
+            "payload": self.settings.display(self._view[0].payload)
+            if self.settings
+            else self._view[0].payload,
+            "schedule": self._schedule,
+            "config_revision": self.settings.revision if self.settings else None,
+            "read_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "logs": {"entries": entries, "cursor": self._sequence, "reset": reset},
+        }
+
+
+class ConsoleHub:
+    def __init__(self, instances: list[Instance], *, node: LocalAgent | None = None, demo=False):
+        bindings = {i.key: i.game for i in instances}
+        if not instances or len(bindings) != len(instances):
+            raise ValueError("需要唯一的实例标识")
+        if node and bindings != {p.id: p.game for p in node.profiles.values()}:
+            raise ValueError("实例和队列不匹配")
+        self.mode = "demo" if demo else "readonly"
+        self.channels = [Channel(instance, index) for index, instance in enumerate(instances)]
+        self.node = node
+        self._lock = RLock()
+
+    def config(self, index, command=None):
+        with self._lock:
+            if not 0 <= index < len(self.channels) or not self.channels[index].settings:
+                raise IndexError
+            channel = self.channels[index]
+            store = channel.settings
+            if command is None:
+                return {**store.describe(), "name": channel.instance.label}
+            result = store.save(command["revision"], command["changes"])
+            if channel.plan and any(".Scheduler." in change["path"] for change in command["changes"]):
+                channel.plan.changed()
+                if self.node:
+                    key = channel.instance.key
+                    with self.node.synchronized():
+                        record = self.node.records[key]
+                        if not record.token and not self.node.closing:
+                            if channel.plan.status()["next_run"] is None:
+                                self.node.pause(key)
+                            elif record.phase in ("paused", "sleeping"):
+                                self.node.wake(key)
+            channel.log(channel._event[0] if channel._event else "idle", result["message"])
+            return result
+
+    def read(self, index: int, after: int = -1):
+        if not 0 <= index < len(self.channels):
+            raise IndexError
+        with self._lock:
+            nodes = [self.node.status()] if self.node else []
+            rows = {row["id"]: row for node in nodes for row in node["profiles"]}
+            instances = [ch.observe(rows.get(ch.instance.key)) for ch in self.channels]
+            return {
+                "mode": self.mode,
+                "nodes": nodes,
+                "instances": instances,
+                "view": self.channels[index].state(instances[index], after),
+            }

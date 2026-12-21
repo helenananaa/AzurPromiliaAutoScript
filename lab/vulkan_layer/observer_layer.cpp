@@ -22,6 +22,9 @@
 #include <time.h>
 
 #include <string>
+#ifdef APAS_NAV_READ
+#include <vector>
+#endif
 #ifdef APAS_NULL_TRIAL
 #include "null_trial.inc"
 #endif
@@ -713,8 +716,14 @@ constexpr size_t kTextEmit = 160;
 #else
 constexpr size_t kTextEmit = 64;
 #endif
+#ifdef APAS_NAV_READ
+// The active HUD can be beyond ten thousand inactive/cached graphics.
+constexpr size_t kGraphicScan = 32768;
+constexpr size_t kGraphicEmit = 640;
+#else
 constexpr size_t kGraphicScan = 1024;
 constexpr size_t kGraphicEmit = 48;
+#endif
 constexpr size_t kMaxSnapshotBytes = 180000;
 
 struct SnapshotCounts {
@@ -760,7 +769,12 @@ bool BuildSnapshot(unsigned long long frame, std::string &out, SnapshotCounts *c
     void *button_objects[kButtonScan] = {};
     void *text_objects[kTextScan] = {};
     void *tmp_text_objects[kTextScan] = {};
+#ifdef APAS_NAV_READ
+    std::vector<void *> graphic_storage(kGraphicScan);
+    void **graphic_objects = graphic_storage.data();
+#else
     void *graphic_objects[kGraphicScan] = {};
+#endif
     counts->buttons_loaded =
         CollectLoadedInstances(g_api.button_type_object, button_objects, kButtonScan);
     counts->texts_loaded =
@@ -1009,6 +1023,9 @@ bool BuildSnapshot(unsigned long long frame, std::string &out, SnapshotCounts *c
         first = false;
         out.append("{\"name\":");
         AppendCommonField(out, game_object, transform);
+#if defined(APAS_NAV_READ) && defined(APAS_HOME_READ)
+        home_read::addPoint(out,graphic,transform);
+#endif
         snprintf(nums, sizeof(nums), ",\"instance_id\":%d,\"active\":%s}", instance_id,
                  active ? "true" : "false");
         out.append(nums);

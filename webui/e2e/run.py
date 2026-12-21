@@ -1,0 +1,66 @@
+"""Serve the real read-only transport on an ephemeral loopback socket during browser tests."""
+
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+import uvicorn
+
+WEB = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WEB.parent))
+
+from apas.demo import mixed
+from apas.preferences import configure
+from autoscript.agent.runtime import background
+from autoscript.hub import ConsoleHub
+from autoscript.server import create_app
+
+
+def main():
+    with ExitStack() as stack:
+        sock = stack.enter_context(socket.socket())
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="ui-"))
+        instances, node = mixed(Path(directory))
+        hub = configure(ConsoleHub(instances, node=node, demo=True))
+        stack.enter_context(background(node, demo=True))
+        server = uvicorn.Server(
+            uvicorn.Config(
+                create_app(hub, port),
+                ws="websockets-sansio",
+                proxy_headers=False,
+                access_log=False,
+                log_level="warning",
+            )
+        )
+        worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        worker.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            if not server.started:
+                raise RuntimeError("Console startup timed out")
+            subprocess.run(
+                ["node", "e2e/check.mjs", f"http://127.0.0.1:{port}/"],
+                cwd=WEB,
+                env=dict(os.environ, APAS_PYTHON=sys.executable),
+                check=True,
+            )
+        finally:
+            server.should_exit = True
+            worker.join(timeout=10)
+            if worker.is_alive():
+                raise RuntimeError("Console shutdown timed out")
+
+
+if __name__ == "__main__":
+    main()

@@ -176,7 +176,10 @@ def collect_key(s):
     require(sorted(quantities) == sorted(pending.values()), "reward UI disagrees with model")
     button = label(s, "/rewardBoxModule/Content/HarvestStates/TipsRoot/tex_reward", "一键收取")
     label(s, "/moduleStationBuildingTop/root/txt_buildingName", "耕作小屋")
-    label(s, "/moduleHomeExpPreview/Root/txt_expValue", str(hut["exp"]))
+    exp_path = "/moduleHomeExpPreview/Root/txt_expValue"
+    # A zero-XP harvest (e.g. a regrowing tree) hides the whole preview.
+    if hut["exp"] or any(t["path"].endswith(exp_path) for t in s["tmp_texts"]):
+        label(s, exp_path, str(hut["exp"]))
     return (hut["slot"], button, pending, hut["exp"])
 
 
@@ -357,7 +360,7 @@ class Reader:
         for target in route[route.index(current)+1:]:
             self.navigate(target)
 
-    def collect(self, wait=0):
+    def collect(self, wait=0, *, expected_batch=None):
         require(type(wait) is int and 0 <= wait <= 1800, "invalid wait")
         deadline = time.monotonic() + wait
         a = self.sample()
@@ -380,6 +383,8 @@ class Reader:
             same_session(a, newer)
             a = newer
         before = collect_key(a)
+        require(expected_batch is None or (before[0], before[2], before[3]) == expected_batch,
+                "pending batch changed before collection")
         time.sleep(1.15)
         b = self.sample()
         same_session(a, b)
@@ -396,10 +401,11 @@ class Reader:
                 return dict(result="pending_cleared", previous=before[2], exp=before[3])
         raise ValueError("collection unconfirmed; no retry")
 
-    def wheat(self, observe=None):
+    def wheat(self, observe=None, *, expected_stock=None):
         """Select and deposit exactly one ordinary wheat seed. No bulk buttons."""
         a = self.sample()
         first = wheat_key(a)
+        require(expected_stock is None or first[2] == expected_stock, "stock changed before selection")
         require(not any("/nodeNumberTip/" in t["path"] for t in a["tmp_texts"]), "close quantity dialog")
         time.sleep(1.2)
         b = self.sample()

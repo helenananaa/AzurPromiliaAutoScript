@@ -49,3 +49,16 @@ local.properties
 !lab/vulkan_layer/null-results-20261220/*.jsonl
 !lab/vulkan_layer/null-results-20261220/*.json
 !lab/vulkan_layer/null-results-20261220/*.txt
+
+# APAS local console
+!requirements-console.txt
+!webui/package.json
+!webui/package-lock.json
+!webui/tsconfig.json
+webui/node_modules/
+webui/dist/
+webui/test-results/
+webui/playwright-report/
+!requirements-tui.txt
+*.apas.tasks
+*.schedule.lock

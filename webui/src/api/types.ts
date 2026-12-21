@@ -1,0 +1,132 @@
+export type Mode = 'readonly' | 'demo'
+export type Status =
+  | 'queued'
+  | 'sleeping'
+  | 'paused'
+  | 'idle'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'stopped'
+  | 'failed'
+  | 'error'
+  | 'unknown'
+  | 'foreign'
+export type Instance = {
+  id: number
+  key: string
+  game: string
+  name: string
+  status: Status
+  currentTask: string
+}
+export type LogEntry = { id: number; text: string; level: Status; at: string }
+export type Logs = { cursor: number; entries: LogEntry[]; reset: boolean }
+export type Stack = { item: number; quantity: number }
+export type Stock = Stack & { low?: boolean; name: string | null; grade: number | null }
+export type Plot = {
+  block: number
+  grid: number
+  crop: {
+    name: string | null
+    grade: number | null
+    state: 1 | 2 | 3 | 4
+    water: (number | null)[]
+    worker: number | null
+    needs_water: number | null
+    finish: string | null
+    remaining: number | null
+    progress: number | null
+  } | null
+}
+export type Farm = {
+  at: string
+  show_empty?: boolean
+  plots: Plot[]
+  stock: Stock[]
+  pending: Stack[]
+  queue: Stack[]
+  workers: (number | null)[]
+  exp: number | null
+}
+export type QueueNode = {
+  node: string
+  slots: number
+  used: number
+  closing: boolean
+  profiles: {
+    id: string
+    game: string
+    mode: 'queued' | 'elastic' | 'resident'
+    priority: number
+    position: number | null
+    wake_at: number | null
+    next_run: number | null
+    successor: string
+  }[]
+}
+export type Task = {
+  name: string
+  title: string
+  state: 'running' | 'pending' | 'waiting' | 'disabled'
+  nextRun: string
+  enabled: boolean
+  failures: number
+}
+export type Schedule = {
+  phase: 'paused' | 'pending' | 'waiting' | 'running' | 'blocked' | 'error'
+  current: string | null
+  warning: string
+  enabled: boolean
+  next_run: number | null
+  tasks: Task[]
+  history: { name: string; success: boolean; detail: string; at: string }[]
+}
+export type DeviceRuntime = {
+  render?: 'external' | 'null_trial'
+  restored?: boolean
+  observer?: { backend: string; fps: number; frame: number; generation: number; skipped: number } | null
+  index: number
+  mode: 'attached' | 'managed'
+  goal: 'android' | 'foreground' | 'world' | 'home'
+  phase: string
+  ready: boolean
+  released: boolean
+  error: string
+  detail: string
+  events: { phase: string; at: number; detail: string }[]
+}
+export type Overview = Instance & {
+  schedule: Schedule | null
+  config_revision: string | null
+  source: 'file' | 'device' | 'demo'
+  payload: {
+    runtime?: DeviceRuntime
+    farm?: Farm
+    backend?: string
+    generation?: number
+    sampled_at?: string
+  }
+  logs: Logs
+  read_at: string
+}
+export type Packet = { view: Overview; mode: Mode; instances: Instance[]; nodes: QueueNode[] }
+export type Bootstrap = { session: string; mode: Mode; labels: string[]; version: number }
+
+export type Value = boolean | string
+export type Change = { path: string; value: Value }
+export type Field = {
+  path: string
+  arg: string
+  title: string
+  help: string
+  native: boolean
+  evidence: string
+  type: string
+  value: Value
+  editable: boolean
+  options: [string, string][]
+}
+export type Group = { group_name: string; group_title: string; items: Field[] }
+export type Panel = { name: string; title: string; groups: Group[] }
+export type Settings = { note: string; revision: string; writable: boolean; panels: Panel[] }
