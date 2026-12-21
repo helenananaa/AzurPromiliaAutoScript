@@ -38,7 +38,7 @@ function Scheduler({ plan, session, view, dirty }: PanelProps & { dirty: boolean
   const next = plan.tasks.find(t => t.enabled && t.state !== 'running')
   const live = plan.tasks.some(t => t.actions)
   const disabled = !session || !revision || !!submitting || !!plan.warning
-  const waiting = enabled && !active && !view.payload.farm && plan.phase === 'pending'
+  const waiting = enabled && !active && !view.payload.farm && !view.payload.home_state && plan.phase === 'pending'
   const status = active && !enabled ? '暂停中' : waiting ? '等待家园' : labels[plan.phase]
   useEffect(() => {
     if (!submitting) return
@@ -113,6 +113,12 @@ function Scheduler({ plan, session, view, dirty }: PanelProps & { dirty: boolean
 
 function Resources({ view }: { view: Overview }) {
   const farm = view.payload.farm
+  const state = view.payload.home_state
+  if (!farm && state) return <section className="panel waiting-home">
+    <Sprout size={22}/><div><strong>家园推算中</strong>
+      <p>小屋预计剩余 {state.planting?.queue ?? '—'} 颗种子 · 上次餐桌读数 {state.food ?? '—'} 点</p>
+    </div><Link to={'/i/'+view.id+'/overview'}>家园状态</Link>
+  </section>
   if (!farm) return <section className="panel waiting-home" aria-label="家园观测状态">
     <Sprout size={22} />
     <div><strong>{view.currentTask}</strong>

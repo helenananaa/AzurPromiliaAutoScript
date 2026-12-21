@@ -147,6 +147,17 @@ class ConsoleHub:
             snapshot = channel.instance.snapshot()
         return preview(snapshot, values)
 
+    def calibrate(self, index, command):
+        from .files import check
+        with self._lock:
+            check(not self.shared and 0 <= index < len(self.channels), "该实例不能请求校准")
+            store = self.channels[index].settings
+            check(getattr(store, "tracker", None), "当前没有可校准的家园观察器")
+            check(store.revision == command["revision"], "设置已更新，请重新加载")
+            check(not command["changes"], "校准不能同时修改配置")
+            store.tracker.request(command["action"].removeprefix("calibrate_"))
+            return {"message": "已请求校准，等待下一份有效观测"}
+
     def config(self, index, command=None):
         with self._lock:
             if not 0 <= index < len(self.channels) or not self.channels[index].settings:

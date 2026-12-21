@@ -323,11 +323,12 @@ def test_home_waits_for_two_samples_then_finishes_plan(tmp_path, vm, null_render
             assert driver.finished.wait(3)
             data = hub.read(0)["view"]
             assert driver.safe and driver.ready and not driver.failure
-            assert len(data["schedule"]["history"]) == 3 and read.call_count == 4
+            assert [r["name"] for r in data["schedule"]["history"]] == ["HomeCheck"]
+            assert read.call_count == 2
             assert "farm" not in data["payload"]
             tap.assert_not_called()
         if null_render:
-            assert driver.restored and driver.observer.summary()["generation"] == 23
+            assert driver.restored and driver.observer.summary()["generation"] == 21
             progress.assert_called_once_with(driver.timeout)
             enter.assert_called_once_with(driver.observer, driver.timeout)
             assert navigate.call_args_list == [

@@ -21,6 +21,27 @@ export type Instance = {
   currentTask: string
 }
 export type LogEntry = { id: number; text: string; level: Status; at: string }
+export type CalibrationScope = 'planting' | 'production' | 'food'
+export type HomeState = {
+  ages: Partial<Record<CalibrationScope, number>>
+  stale: CalibrationScope[]
+  pending: CalibrationScope[]
+  corrections: { planting?: number; queue?: number; production?: boolean }
+  next: number | null
+  food: number | null
+  foodRate: number | null
+  foodEstimate: number | null
+  production: { name: string; assigned: number | null; queued: number | null; state: number | null }[] | null
+  planting: {
+    plots: {id: string; name: string | null; grade: number | null; state: string; remaining: number | null; estimated: boolean}[]
+    queue: number
+    jobs: {name: string; assigned: number | null; hourly: number | null}[]
+    events: {after: number; plot: string; action: 'planted' | 'harvested' | 'watered'; name: string | null}[]
+    counts: { planted: number; harvested: number; watered: number }
+    exhausted: number | null
+    warnings: string[]
+  } | null
+}
 export type Logs = { cursor: number; entries: LogEntry[]; reset: boolean }
 export type Stack = { item: number; quantity: number }
 export type Stock = Stack & { low?: boolean; name: string | null; grade: number | null }
@@ -103,6 +124,8 @@ export type Overview = Instance & {
   config_revision: string | null
   source: 'file' | 'device' | 'demo'
   payload: {
+    home_state?: HomeState
+    last_farm?: Farm
     runtime?: DeviceRuntime
     farm?: Farm
     backend?: string

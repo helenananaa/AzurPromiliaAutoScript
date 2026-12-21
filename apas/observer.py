@@ -135,6 +135,7 @@ class LiveInstance:
     game = "apas"
     source = "device"
     ttl = 8
+    tracker = None
 
     def __init__(self, key, label, adb, serial, *, clock=time.monotonic):
         self.key, self.label = key, label
@@ -153,9 +154,12 @@ class LiveInstance:
         return Reader(self._adb, self._serial).sample()
 
     def _project_view(self, sample):
+        farm = project(sample["farm"])
+        if self.tracker:
+            self.tracker.observe(farm, (sample["pid"], sample["sampled_tid"]), self.plan.store.values)
         return Snapshot(
             "running", "家园已核验",
-            {"farm": project(sample["farm"]), "backend": "null_trial",
+            {"farm": farm, "backend": "null_trial",
              "generation": sample["generation"],
              "sampled_at": datetime.now().astimezone().isoformat(timespec="seconds")},
         )
@@ -190,11 +194,32 @@ class LiveInstance:
             view = Snapshot("error", "设备或观察器连接失败，请检查 ADB 与游戏进程")
         except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RecursionError):
             view = Snapshot("unknown", "未能核验家园，请检查前台、空渲染观察器和快照时效")
+        if self.tracker and view.status != "running":
+            self.tracker.reset()
         with self._lock:
             self._view, self._started = view, started
 
+    def predict_between_checks(self):
+        """Caller must first prove the same device and game process are alive."""
+        if not self.tracker or not self._last or self.tracker.due(self.plan.store.values):
+            return False
+        if self.plan.enabled and self.plan.status()["phase"] == "pending":
+            return False
+        self.tracker.beat()
+        return True
+
     def snapshot(self):
         with self._lock:
+            if self.tracker and self._view.status == "running":
+                report = self.tracker.report(self.plan.store.values)
+                if report:
+                    if self._clock() - self._started >= self.ttl:
+                        # Deliberately omit farm: no projected state can authorize any game task.
+                        payload = {"home_state": report, "sampled_at": self._view.payload["sampled_at"]}
+                        if report["planting"] and not report["stale"]:
+                            payload["last_farm"] = self._view.payload["farm"]
+                        return Snapshot("idle", "按上次校准推算中", payload)
+                    return Snapshot("running", self._view.detail, {**self._view.payload, "home_state": report})
             if self._view.status == "running" and self._clock() - self._started >= self.ttl:
                 return Snapshot("unknown", EXPIRED)
             return self._view

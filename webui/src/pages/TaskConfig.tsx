@@ -115,6 +115,9 @@ export function TaskConfig({
   const production = task === 'HomeProduction'
   function shown(f: Field) {
     const group = f.path.split('.')[1]
+    if (group === 'Scheduler') return f.arg === 'SuccessInterval'
+    if (group === 'JointFarm' && !live) return false
+    if (task === 'AutoFarm' && f.arg === 'Collect' && !live) return false
     if (group === 'Joint' || group === 'JointFarm') return joint
     if (!joint || f.arg === 'Mode') return true
     return group !== 'Materials' && f.arg !== 'Seed'

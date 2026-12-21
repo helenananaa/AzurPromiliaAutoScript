@@ -34,7 +34,8 @@ class Change(BaseModel):
 class Command(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     revision: str = Field(min_length=1, max_length=80)
-    action: Literal["save", "preview"]
+    action: Literal["save", "preview", "calibrate_all", "calibrate_planting",
+                    "calibrate_food", "calibrate_production"]
     confirmed: Literal[True]
     changes: list[Change] = Field(default_factory=list, max_length=32)
 
@@ -135,7 +136,7 @@ def create_app(hub: ConsoleHub, port: int, *, dist: Path | None = DIST):
             command = Command.model_validate(data)
         except (ValueError, RecursionError):
             return JSONResponse({"message": "操作格式无效"}, 422)
-        handler = hub.preview if command.action == "preview" else hub.config
+        handler = {"preview": hub.preview, "save": hub.config}.get(command.action, hub.calibrate)
         return await run_in_threadpool(handler, index, command.model_dump())
 
     @app.websocket("/api/live/{index}")

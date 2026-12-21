@@ -8,6 +8,7 @@ from urllib.request import urlopen
 
 from autoscript.files import ConsoleError, check
 from .garden import SEEDS, Strategy, decide, seed_name
+from .home_state import cycle_seconds
 from .joint_assets import SITE, assets, local_assets, solve
 
 TZ = timezone(timedelta(hours=8))
@@ -136,7 +137,8 @@ def solve_home(farm, values, *, offline=False):
         # Only credit guaranteed base harvest. Do not recycle hypothetical seeds.
         crops.append(dict(seedId=sid, name=seed_name(item), cropKey=crop_key, quantity=quantity,
                           fieldTypes=meta["seedPolicies"][key]["fieldTypes"], needsWater=True,
-                          seconds=meta["seedCycles"][key]["seconds"], upgrade=0, returnSame=0))
+                          seconds=cycle_seconds(meta, key, tech, data["worker"][1]["_"]),
+                          upgrade=0, returnSame=0))
     profiles = {r["id"]: r for r in data["production"]["profiles"]}
     stations = []
     busy = 0

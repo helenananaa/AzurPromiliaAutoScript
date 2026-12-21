@@ -11,7 +11,6 @@ from apas import joint
 from apas import joint_assets
 from apas.demo import sample_farm
 from apas.garden import Strategy
-from apas.joint_assets import CACHE, FILES
 from apas.observer import from_file, project
 from apas.preferences import HomeSettings, configure, execute_task, schema
 from autoscript.files import ConsoleError
@@ -102,15 +101,15 @@ def test_planner_retains_specific_rejection_messages(monkeypatch):
     monkeypatch.setattr(joint, "urlopen", lambda *a, **kw: BytesIO(wrong_day))
     with pytest.raises(ConsoleError, match="行情日期"):
         joint.quotes("2026-12-22")
-    monkeypatch.setattr(joint_assets, "assets", lambda: {"worker": "", "simplex": ""})
+    monkeypatch.setattr(joint_assets, "assets", lambda: {"worker": []})
     monkeypatch.setattr(joint_assets.subprocess, "run",
                         lambda *a, **kw: SimpleNamespace(stdout=b'{"feasible":false}'))
     with pytest.raises(ConsoleError, match="可行方案"):
         joint_assets.solve({})
 
 
-@pytest.mark.skipif(not all((CACHE / digest).is_file() for _,digest in FILES.values()),
-                    reason="prefetch pinned Worker with python -m apas.joint_assets")
+@pytest.mark.skipif(not joint_assets.cache_present(),
+                    reason="prepare numerical tables with python -m apas.joint_assets")
 def test_real_worker(monkeypatch):
     monkeypatch.setattr("apas.joint_assets.urlopen",Mock(side_effect=AssertionError("unexpected network")))
     raw, store = fixture()

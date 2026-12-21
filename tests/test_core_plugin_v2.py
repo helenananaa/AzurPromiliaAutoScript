@@ -305,7 +305,7 @@ def test_managed_profile_keeps_native_lifecycle_without_live_actions(tmp_path):
     assert not packet(fg)["preview"] and named(packet(fg)["pages"])["home"]["status"] == "unavailable"
 
 
-@pytest.mark.skipif(not HAS_CACHE, reason="requires five locally pinned Archive resources")
+@pytest.mark.skipif(not HAS_CACHE, reason="requires locally verified Archive tables")
 def test_real_offline_joint_draft_is_side_effect_free(tmp_path):
     host = demo(tmp_path)
     a = host.consoles["A"]
@@ -334,7 +334,7 @@ def test_real_offline_joint_draft_is_side_effect_free(tmp_path):
             assert files == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and p.suffix != ".lock"}
 
 
-@pytest.mark.skipif(not HAS_CACHE, reason="requires five locally pinned Archive resources")
+@pytest.mark.skipif(not HAS_CACHE, reason="requires locally verified Archive tables")
 def test_real_offline_file_plan_known_yield_and_seed_budget(tmp_path):
     raw = sample_farm(1800000000)
     raw["buildings"][-1].update(queue=[], pending=[])

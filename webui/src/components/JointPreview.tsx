@@ -42,14 +42,14 @@ export function JointPreview({ data, session, revision, changes, production, dis
         <strong>星原档案室 · 联合规划</strong>
         <p>按{changes.length ? '当前草稿' : '已保存设置'}试算，不保存、不操作游戏。</p>
       </div>
-      <button className="button" type="button" disabled={disabled || busy || !data.payload.farm} onClick={calculate}>
+      <button className="button" type="button" disabled={disabled || busy || !(data.payload.farm || data.payload.last_farm)} onClick={calculate}>
         <Calculator size={16}/>{busy ? '正在求解…' : plan ? '重新试算' : '立即试算'}
       </button>
     </div>
     {data.source !== 'file' && <Link to={'/i/'+data.id+'/schedule/'+(production ? 'AutoFarm' : 'HomeProduction')}>
       {production ? '种子保留和批量由自动种地设置' : '在家园生产中设置时长、行情和饱腹目标'} <ChevronRight size={14}/>
     </Link>}
-    {!data.payload.farm && <p>正在等待家园快照</p>}
+    {!data.payload.farm && <p>{data.payload.last_farm ? '试算使用上次实测库存 · '+data.payload.last_farm.at : '正在等待家园快照'}</p>}
     {error && <p className="warning" role="alert">{error}</p>}
     {plan && <div className="joint-results" aria-live="polite">
       <div className="joint-numbers">

@@ -62,12 +62,17 @@ class HomeMonitor(LiveInstance):
     def poll(self):
         try:
             self.backend.verify()
-            if self.backend.has_game_process():
+            pid = self.backend.game_process()
+            if pid:
+                if self._last and self._last["pid"] == pid and self.predict_between_checks():
+                    return
                 return super().poll()
             view = Snapshot("idle", "模拟器已连接，游戏未运行。可编辑任务设置，等待家园观测。")
             self._last = None
         except ERRORS:
             view = Snapshot("error", "设备或游戏进程未核验，请检查模拟器和 ADB 连接")
+        if self.tracker:
+            self.tracker.reset()
         with self._lock:
             self._view = view
 
@@ -349,9 +354,9 @@ class MuMuDriver:
         while not self.cancel.is_set():
             if plan:
                 before = view.snapshot()
-                if before.status != "running":
+                if before.status != "running" and "home_state" not in before.payload:
                     raise ConsoleError("家园快照失效，停止本轮任务")
-                if plan.enabled:
+                if plan.enabled and before.status == "running":
                     if not self.once:
                         view.changes.observe(before.payload["farm"], plan)
                     plan.tick()
@@ -384,7 +389,7 @@ class MuMuDriver:
                 b.verify_game()
             if self.observer and not plan:
                 self.observer.progress(min(self.timeout, 15))
-            if plan:
+            if plan and (self.once or not view.predict_between_checks()):
                 view.poll()
                 check(view._last and view._last["pid"] == b.game_pid, "家园进程已改变")
 

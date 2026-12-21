@@ -1,12 +1,11 @@
-"""Fetch public Starborn's Archive planner assets. No account data in any request."""
+"""Run vendored code with verified data. Only explicit setup can fetch tables."""
 import gzip
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from urllib.request import urlopen
@@ -19,11 +18,13 @@ SITE = "https://promilia.wiki"
 CHUNKS = "/_next/static/chunks/"
 FILES = {
     "worker": (CHUNKS+"2358.477787fab5bb393d.js", "14e3fd0df79fdc8acb40f11b419a38e90a40fc71463d00207201aee9614e1552"),
-    "simplex": (CHUNKS+"2606.21fc72af16827469.js", "3fe5f8d39ef216cd7a2cee5e887693dab0545fe28dd47dbbe10c4aa0e9656e9a"),
     "recipes": (CHUNKS+"636-8439e984737ad757.js", "84de60348eaca61422cc9a7bf52f60d2f051bb791f95af0b48271bb728a409a9"),
     "farm": (CHUNKS+"2916-633ea0a2328e587c.js", "51678ae5a08fdfc6cfce4d8e11540ece5f3b7c0eec390832a5853ea59ec69a0b"),
     "production": ("/content/v2/pet-production.json.gz", "8ad487c62c52022dff3001d78d07edea66b05c713aab607d7386aec5de3f4fd0"),
 }
+CATALOG = "3b32fbc98eedd80325bb194109b6e74d9d925f5f33ac8ef582ccbc024a4c62fd"
+PLANNER = ROOT / "vendor/archive/planner.js"
+CODE_SHA = "14e9762f8afcd4ee056ec51a780093f6bd568e426647024beb03ce6cf47ab918"
 _LOCK = Lock()
 MISSING = "缺少本地联合规划资源，请先准备已校验的星原档案室缓存"
 
@@ -31,12 +32,19 @@ MISSING = "缺少本地联合规划资源，请先准备已校验的星原档案
 def cache_present():
     """Cheap availability hint. Verification happens only at explicit solve time."""
     try:
-        return all((CACHE / digest).is_file() for _, digest in FILES.values())
+        return PLANNER.is_file() and all(
+            (CACHE / digest).is_file() or (name == "worker" and (CACHE / CATALOG).is_file())
+            for name, (_, digest) in FILES.items()
+        )
     except OSError:
         return False
 
 
-def fetch(name, *, offline=False):
+def fetch(name, *, offline=True):
+    if name == "worker" and (CACHE / CATALOG).is_file():
+        raw = (CACHE / CATALOG).read_bytes()
+        check(hashlib.sha256(raw).hexdigest() == CATALOG, "规划参数表校验失败")
+        return json.loads(raw)
     path, digest = FILES[name]
     dest = CACHE / digest
     if dest.is_file():
@@ -46,11 +54,19 @@ def fetch(name, *, offline=False):
         with urlopen(SITE + path, timeout=7) as response:
             raw = response.read(2 << 20)
     check(hashlib.sha256(raw).hexdigest() == digest, "星原档案室版本校验失败，请核对缓存或更新适配")
+    if name == "worker":
+        # Import two JSON tables from the old pinned bundle, never evaluate it.
+        tables = re.findall(rb"JSON.parse\('(.*?)'\)", raw)
+        raw = json.dumps([json.loads(t) for t in tables], ensure_ascii=False, separators=(",", ":")).encode()
+        check(hashlib.sha256(raw).hexdigest() == CATALOG, "规划参数表校验失败")
+        dest = CACHE / CATALOG
     if not offline and not dest.exists():
         CACHE.mkdir(exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as tmp:
             tmp.write(raw)
         os.replace(tmp.name, dest)
+    if name == "worker":
+        return json.loads(raw)
     if name == "production":
         return json.loads(gzip.decompress(raw))
     text = raw.decode()
@@ -61,15 +77,13 @@ def fetch(name, *, offline=False):
     return text
 
 
-@lru_cache(maxsize=1)
 def assets():
-    try:
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            return dict(zip(FILES, pool.map(fetch, FILES)))
-    except ConsoleError:
-        raise
-    except (OSError, ValueError, EOFError) as exc:
-        raise ConsoleError("联合规划资源未就绪，请检查网络或运行 python -m apas.joint_assets") from exc
+    return local_assets()
+
+
+def prepare():
+    """Explicit installation. Application workers have no download fallback."""
+    return {name: fetch(name, offline=False) for name in FILES}
 
 
 def local_assets():
@@ -87,7 +101,12 @@ def solve(snapshot, *, data=None):
     # Do not put the snapshot on the command line.
     if data is None:
         data = assets()
-    payload = dict(worker=data["worker"], simplex=data["simplex"], snapshot=snapshot)
+    try:
+        code = PLANNER.read_bytes()
+    except OSError:
+        raise ConsoleError("本地求解器缺失，请修复 APAS 安装") from None
+    check(hashlib.sha256(code).hexdigest() == CODE_SHA, "本地求解器校验失败")
+    payload = dict(code=code.decode(), catalog=data["worker"], snapshot=snapshot)
     if not _LOCK.acquire(blocking=False):
         raise ConsoleError("已有联合规划正在计算，请稍后再试")
     try:
@@ -114,5 +133,5 @@ def solve(snapshot, *, data=None):
 
 
 if __name__ == "__main__":
-    data = assets()
+    data = prepare()
     print("Starborn's Archive ·", len(data["farm"]["crops"]), "crops · verified", len(data), "assets")

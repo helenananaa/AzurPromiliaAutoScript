@@ -1,5 +1,6 @@
 """Serve the real read-only transport on an ephemeral loopback socket during browser tests."""
 
+import json
 import os
 import socket
 import subprocess
@@ -17,7 +18,8 @@ sys.path.insert(0, str(WEB.parent))
 
 from tests.home_fixtures import mixed
 from apas.console import serve
-from apas.preferences import configure
+from apas.home_state import HomeClock
+from apas.preferences import configure, schema
 from autoscript.agent.runtime import background
 from autoscript.hub import ConsoleHub
 from autoscript.server import create_app
@@ -50,10 +52,14 @@ def main():
                 time.sleep(0.05)
             if not server.started:
                 raise RuntimeError("Console startup timed out")
+            tracker = HomeClock(time.monotonic)
+            values = schema(True, True, compact=True).defaults
+            tracker.observe(instances[0].snapshot().payload["farm"], 1, values)
             subprocess.run(
                 ["node", "e2e/check.mjs", f"http://127.0.0.1:{port}/"],
                 cwd=WEB,
-                env=dict(os.environ, APAS_PYTHON=sys.executable),
+                env=dict(os.environ, APAS_PYTHON=sys.executable,
+                         APAS_TEST_STATE=json.dumps(tracker.report(values))),
                 check=True,
             )
         finally:

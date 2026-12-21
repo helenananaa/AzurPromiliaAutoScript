@@ -205,7 +205,7 @@ def test_slots_control_dispatch_and_wake(tmp_path):
             clock.now += 1
             node.tick()
             assert node.used <= 1
-        assert len(hub.read(0)["view"]["schedule"]["history"]) >= 6
+        assert [r["name"] for r in hub.read(0)["view"]["schedule"]["history"]] == ["HomeCheck"]
         assert hub.read(1)["view"]["schedule"]["history"]
         assert hub.read(2)["view"]["schedule"] is None
 
@@ -307,7 +307,7 @@ def test_live_loop_uses_validated_snapshots_and_no_inputs(tmp_path):
         count += 1
         clock.now += delay
         if count == 5:
-            assert len(device.plan.history) == 3
+            assert len(device.plan.history) == 1
         if count >= 7:
             device._stop.set()
 
@@ -327,9 +327,10 @@ def test_live_loop_uses_validated_snapshots_and_no_inputs(tmp_path):
     assert read.call_count == 7
     tap.assert_not_called()
     history = hub.read(0)["view"]["schedule"]["history"]
-    assert len(history) == 4 and history[0]["name"] == "HutReview"
+    assert len(history) == 2 and history[0]["name"] == "HomeCheck"
     assert all(row["success"] for row in history)
-    assert "待领 3 件" in history[0]["detail"]
+    assert "校准" in history[0]["detail"]
+    assert hub.read(0)["view"]["payload"]["farm"]["pending"][0]["quantity"] == 3
 
 
 def test_persisted_pause_does_not_take_slot_at_startup(tmp_path):

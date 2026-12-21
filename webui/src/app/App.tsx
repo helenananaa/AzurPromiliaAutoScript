@@ -23,13 +23,14 @@ import { Dialog } from '../components/Dialog'
 import { statusLabel, useSession } from '../api/session'
 import type { DeviceRuntime, Packet } from '../api/types'
 import { Inventory, Overview } from './Farm'
+import { HomeStatus } from './HomeStatus'
 
 import { SchedulePage } from '../pages/SchedulePage'
 import { TaskConfig } from '../pages/TaskConfig'
 
 const pages = [
   { path: 'schedule', label: '运行总览', Icon: CalendarClock },
-  { path: 'overview', label: '家园总览', Icon: LayoutGrid },
+  { path: 'overview', label: '家园状态', Icon: LayoutGrid },
   { path: 'planner', label: '联合规划', Icon: CalendarClock },
   { path: 'stock', label: '种子库存', Icon: Boxes },
   { path: 'settings', label: '观测设置', Icon: Settings2 },
@@ -173,7 +174,8 @@ export function App() {
   if (section === 'start' || (section === 'schedule' && !view.schedule && view.game === 'apas')) {
     return <Navigate replace to={base + (view.schedule ? 'schedule' : 'overview')} />
   }
-  const title = runtime && page.path === 'overview' && !farm ? '设备总览' : page.label
+  const home = view.payload.home_state
+  const title = runtime && runtime.goal !== 'home' && page.path === 'overview' ? '设备总览' : page.label
   const dashboard = page.path === 'schedule'
   return (
     <>
@@ -234,7 +236,7 @@ export function App() {
           .map(({ Icon, path, label }) => (
             <NavLink className="nav" key={path} end to={base + path}>
               <Icon size={18} />
-              {runtime && path === 'overview' && !farm ? '设备总览' : label}
+              {runtime && runtime.goal !== 'home' && path === 'overview' ? '设备总览' : label}
             </NavLink>
           ))}
         {view.schedule && <TaskCatalog key={view.id} plan={view.schedule} base={base}/>}
@@ -261,8 +263,11 @@ export function App() {
               : view.currentTask}
           </span>
         </div>}
-        {runtime && ['device', 'overview'].includes(page.path) && <Lifecycle runtime={runtime} />}
-        {runtime && !farm && page.path === 'overview' ? null : page.path === 'device' ? (
+        {runtime && (page.path === 'device' || (page.path === 'overview' && runtime.goal !== 'home')) &&
+          <Lifecycle runtime={runtime} />}
+        {page.path === 'overview' && home ? (
+          <HomeStatus view={view} state={home} session={session} />
+        ) : runtime && runtime.goal !== 'home' && page.path === 'overview' ? null : page.path === 'device' ? (
           <Device packet={packet} />
         ) : page.path === 'schedule' ? (
           <SchedulePage view={view} session={session} task={task} />
@@ -270,6 +275,9 @@ export function App() {
           <TaskConfig key="offline" data={view} session={session} task="HomeProduction" />
         ) : page.path === 'settings' ? (
           <TaskConfig data={view} session={session} />
+        ) : page.path === 'stock' && view.payload.last_farm ? (
+          <><p className="warning">上次实测库存 · {view.payload.last_farm.at}，不包含推算产物。</p>
+          <Inventory farm={view.payload.last_farm} /></>
         ) : !farm ? (
           <section className="panel">
             <h2>
@@ -289,11 +297,11 @@ export function App() {
         <Dialog title="使用说明" close={() => setHelp(false)}>
           <p>观测设置仅影响本机数据展示和采样，不会启动游戏、播种或领取产物。</p>
           <p>
-            在「运行总览」启停调度，查看已启用的任务与运行日志。通过任务配置目录选择任一任务，包括未启用的任务。移动端点击左上角菜单打开目录。
+            在「运行总览」启停调度，查看任务与运行日志。手机端点击左上角菜单配置任务。
           </p>
           <p>暂停调度后仍保留采样。仅单独授权的实机收播会话可以投种、领取整箱产物。</p>
           <p>
-            地块按区块和格号排序，排列不代表地图位置。选择地块可查看当前阶段进度与预计成熟时间。无种子不代表可以播种。
+            地块按区块和格号排序。家园状态中的推算仅用于参考，展开上次实测详情可核对地块和小屋。立即校准只请求读取。
           </p>
           <p>设备观测需要匹配的空渲染观察器和前台家园场景。连接或核验失败时，请查看运行状态。</p>
         </Dialog>

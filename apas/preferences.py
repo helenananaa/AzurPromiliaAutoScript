@@ -12,7 +12,7 @@ from .tasks import TITLES, inspect_home, panels
 from .garden import HOME_TASKS, GROUPS, Strategy, decide, materials
 
 
-def schema(device: bool, scheduled=False, live=False, offline=False):
+def schema(device: bool, scheduled=False, live=False, offline=False, *, compact=False):
     groups = {
         "Fields": (
             "农田",
@@ -51,6 +51,22 @@ def schema(device: bool, scheduled=False, live=False, offline=False):
             },
         )
     tasks = panels(device, live) if scheduled else {}
+    if scheduled and compact:
+        calibration = tasks["HomeCheck"][1]
+        tasks["HomeCheck"] = ("状态校准", calibration)
+        scheduler = calibration["Scheduler"][1]
+        scheduler["Enable"] = Field("自动校准", "按事件和最长间隔校准，关闭后仍可手动校准。", True)
+        scheduler["SuccessInterval"] = replace(
+            scheduler["SuccessInterval"], title="最长校准间隔", default="60",
+            help="成熟、队列变化或执行任务时可提前校准。")
+        calibration["Scope"] = ("自动校准范围", {
+            "planting": Field("种植与小屋", "核对地块、种子队列和农务工位。", True),
+            "production": Field("手工与加工", "核对加工设施、队列数量和派驻情况。", True),
+            "food": Field("餐桌与消耗", "核对餐桌余量，使用连续读数估算消耗。", True),
+        })
+        for task, group in (("AutoFarm", "Strategy"), ("HomeProduction", "Materials")):
+            fields = tasks[task][1][group][1]
+            fields["Mode"] = replace(fields["Mode"], default="joint")
     if offline:
         forms = panels(False)
         production = forms["HomeProduction"][1]
@@ -64,6 +80,7 @@ def schema(device: bool, scheduled=False, live=False, offline=False):
 
 class HomeSettings(SettingsStore):
     explicit_preview = False
+    tracker = None
 
     @staticmethod
     def preview(snapshot, values, *, offline=False):
@@ -75,22 +92,47 @@ class HomeSettings(SettingsStore):
         farm = snapshot.payload.get("farm")
         if offline:
             return solve_home(farm, values, offline=True)
+        if not farm and snapshot.payload.get("last_farm"):
+            result = solve_home(snapshot.payload["last_farm"], values)
+            result["notes"].insert(0, "使用上次家园实测库存。推算中的收获和返种不计入背包。")
+            return result
         return solve_home(farm, values)
 
     def describe(self):
         doc = super().describe()
+        if "HomeCheck.Scope.planting" in self.values:
+            # Retain the old paths only for reading existing preferences.
+            doc["panels"] = [p for p in doc["panels"] if p["name"] not in ("CropReview", "HutReview")]
         for panel in doc["panels"]:
             panel["category"] = GROUPS.get(panel["name"], "控制台")
         return doc
 
     def save(self, revision, changes):
+        if "HomeCheck.Scope.planting" in self.values:
+            self.schema.document(self.values).apply(changes)
+            if any(c["path"].startswith(("CropReview.", "HutReview.")) for c in changes):
+                raise ConsoleError("旧检查项已合并至状态校准")
+            updated = self.values | {c["path"]: c["value"] for c in changes}
+            if updated["HomeCheck.Scheduler.Enable"] and not any(
+                enabled for path, enabled in updated.items() if path.startswith("HomeCheck.Scope.")
+            ):
+                raise ConsoleError("请至少保留一项校准范围，或关闭自动校准")
         result = super().save(revision, changes)
+        if self.tracker and self.values["HomeCheck.Scheduler.Enable"] and any(
+            c["path"].startswith("HomeCheck.") for c in changes
+        ):
+            for path, enabled in self.values.items():
+                if path.startswith("HomeCheck.Scope.") and enabled:
+                    self.tracker.request(path.split(".")[-1])
         if any(c["path"].split(".")[0] in HOME_TASKS for c in changes):
             result["message"] = "家园任务已保存"
         return result
 
     def display(self, payload, *, values=None):
         farm = payload.get("farm")
+        if not farm and payload.get("last_farm"):
+            last = self.display({"farm": payload["last_farm"]}, values=values)
+            return {**payload, "last_farm": last["farm"]}
         if not farm:
             return payload
         if values is None:
@@ -167,6 +209,20 @@ class PreviewOnlySettings(HomeSettings):
 
 
 def execute_task(name, source, store, live):
+    if name == "HomeCheck" and store.tracker:
+        view = source.snapshot()
+        if view.status != "running" or not view.payload.get("farm"):
+            return Result(False, "等待可核验的家园快照")
+        report = store.tracker.report(store.values)
+        if not report:
+            return Result(False, "校准快照已失效")
+        scopes = [title for key, title in (("planting", "种植"), ("production", "加工"), ("food", "餐桌"))
+                  if store.values["HomeCheck.Scope."+key] and key in report["ages"]]
+        changes = report["corrections"]
+        detail = "校准 · " + ("、".join(scopes) or "没有可核实的所选项目")
+        if "planting" in changes and "种植" in scopes:
+            detail += f" · 地块偏差 {changes['planting']} 块"
+        return Result(bool(scopes), detail, max(5, report["next"] or 60))
     if name not in HOME_TASKS:
         return inspect_home(name, source.snapshot())
     values = store.values
@@ -231,11 +287,15 @@ def configure(hub, directory: Path | None = None, *, explicit_preview=False):
         live = bool(device and not hub.shared and getattr(getattr(inst, "driver", None), "farm_actions", False))
         if live:
             hub.mode = "automation"
+        compact = scheduled and not hub.shared
         settings_type = PreviewOnlySettings if explicit_preview else HomeSettings
         store = settings_type(
-            schema(device, scheduled, live, offline=inst.source == "file"),
+            schema(device, scheduled, live, offline=inst.source == "file", compact=compact),
             directory.resolve() / filename if directory else None
         )
+        if compact and device:
+            from .home_state import HomeClock
+            store.tracker = inst.tracker = HomeClock(inst._clock)
         channel.settings = store
         if scheduled:
             journal = store.path.with_suffix(".apas.tasks") if store.path and device else None
@@ -243,9 +303,10 @@ def configure(hub, directory: Path | None = None, *, explicit_preview=False):
             kwargs = {"clock": hub.node.clock} if hub.node else {}
             channel.plan = TaskPlan(
                 store,
-                {**TITLES, **HOME_TASKS},
+                {**({"HomeCheck": "状态校准"} if compact else TITLES), **HOME_TASKS},
                 lambda name, source=inst, settings=store, real=live: execute_task(name, source, settings, real),
                 groups=GROUPS, previous=TITLES, guarded=("AutoFarm",) if live else (),
+                retired=("CropReview", "HutReview") if compact else (),
                 path=journal,
                 **kwargs,
             )

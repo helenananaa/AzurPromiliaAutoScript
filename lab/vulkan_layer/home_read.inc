@@ -251,7 +251,7 @@ std::string economy(Obj store, Obj bag) {
     auto tech=read(techClass,nullptr,"GetStore");
     first=true;
     for(int32_t id:{11005,11010,11020,11025,11030,11045,22005,22010,22015,22020,
-                    22025,22030,22035,22040,10024,10107,20090,22050}) {
+                    22025,22030,22035,22040,10024,10107,20090,22050,20081,22047}) {
         auto n=number(get(tech,"getCurTechnologyLevelById",&id));
         if (!first) out+=",";
         first=false;

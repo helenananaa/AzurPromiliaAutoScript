@@ -255,12 +255,12 @@ class MuMuBackend(AttachedAdb):
         check(re.fullmatch(r"[0-9]{10}\.[0-9]{6}", raw), "设备时间无效")
         return int(raw.replace(".", ""))
 
-    def has_game_process(self):
+    def game_process(self):
         pid = self._adb("game-pid", ("shell", "pidof", PACKAGE), 5)
         if not pid.timed_out and pid.returncode == 1 and not pid.stdout and not pid.stderr:
-            return False
+            return None
         check(pid.succeeded and re.fullmatch("[1-9][0-9]*", pid.stdout), "未能核实游戏进程")
-        return True
+        return int(pid.stdout)
 
     def foreground(self):
         pid = self._adb("game-pid", ("shell", "pidof", PACKAGE), 5)

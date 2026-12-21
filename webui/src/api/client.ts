@@ -1,4 +1,4 @@
-import type { Change, Settings, Bootstrap } from './types'
+import type { Change, Settings, Bootstrap, CalibrationScope } from './types'
 
 async function request<T>(path: string, signal?: AbortSignal, session?: string, body?: object): Promise<T> {
   const headers = new Headers({ 'X-Console-Client': '1' })
@@ -19,6 +19,10 @@ async function request<T>(path: string, signal?: AbortSignal, session?: string, 
   return result
 }
 export const bootstrap = () => request<Bootstrap>('bootstrap')
+export const calibrate = (id: number, session: string, revision: string, scope: CalibrationScope | 'all') =>
+  request<{message: string}>('settings/' + id, undefined, session, {
+    revision, action: 'calibrate_' + scope, confirmed: true, changes: [],
+  })
 export const readSettings = (id: number, signal: AbortSignal) => request<Settings>('settings/' + id, signal)
 export const previewJoint = (id: number, session: string, revision: string, changes: Change[], signal: AbortSignal) =>
   request<import('./types').JointPlan>('settings/' + id, signal, session, {

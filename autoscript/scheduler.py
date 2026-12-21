@@ -58,11 +58,12 @@ class TaskPlan:
     """One worker drives tick(). Clients read status, never start work by reading it."""
 
     def __init__(self, store, titles, execute, *, clock=time.time, path=None,
-                 groups=None, previous=None, guarded=()):
+                 groups=None, previous=None, guarded=(), retired=()):
         self.store = store
         self.titles = titles
         self.groups = groups or {}
         self.previous = previous
+        self.retired = frozenset(retired)
         self.guarded = frozenset(guarded)
         self.execute = execute
         self.clock = clock
@@ -83,6 +84,7 @@ class TaskPlan:
         check(state.get("schema") == VERSION and digest == fingerprint(state), "任务计划校验失败")
         records, history = state.get("tasks"), state.get("history")
         check(isinstance(records, dict) and (records.keys() == self.titles.keys()
+              or records.keys() == self.titles.keys() | self.retired
               or (self.previous and records.keys() == self.previous.keys())), "任务记录不匹配")
         for name, row in records.items():
             check(
@@ -101,13 +103,18 @@ class TaskPlan:
             check(
                 isinstance(item, dict)
                 and isinstance(item.get("name"), str)
-                and item["name"] in self.titles
+                and item["name"] in self.titles.keys() | self.retired
                 and type(item.get("success")) is bool
                 and isinstance(item.get("detail"), str)
                 and isinstance(item.get("at"), str)
                 and set(item) == {"name", "at", "success", "detail"},
                 "任务回执损坏",
             )
+        for name in self.retired:
+            records.pop(name, None)
+        for item in history:
+            if item["name"] in self.retired:
+                item.update(name="HomeCheck", detail="旧检查记录 · " + item["detail"])
         self.records, self.history, self._last = records, history, digest
 
     def _commit(self):
@@ -165,6 +172,8 @@ class TaskPlan:
     def task_call(self, name):
         """Adapt ALAS task_call(force_call=False). Never bypass a pause or failure delay."""
         with self.lock:
+            if name in self.retired:
+                name = "HomeCheck"
             row = self.records[name]
             now = int(self.clock())
             if (

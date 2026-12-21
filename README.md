@@ -4,6 +4,8 @@
 
 支持独立启动和 [AutoScriptCore 插件模式](docs/console.zh-CN.md#作为-autoscriptcore-插件运行)。从核心工作台进入「游戏专属页面」可使用同一套家园任务界面与联合试算，插件模式下种地只预演。
 
+**[家园状态与校准](docs/console.zh-CN.md#家园状态和校准)** 支持在线推算收割、浇水、接续播种和餐桌净消耗，按需校准地块、加工设施和餐桌。联合求解代码已[本地化](apas/vendor/archive/README.md)，需另备校验过的数值表。升级观察器后请按[构建说明](docs/null-render.zh-CN.md#准备)重新构建。
+
 **[家园任务调度](docs/console.zh-CN.md#家园任务)** 支持自选作物与品阶、批量投种、库存保留和整箱收获。脚本核对库存、队列、地块和领取结果，驻守奇波负责田间作业。[金麦限轮模式](docs/auto-farm.zh-CN.md)保留独立入口。
 
 **[家园控制台与命令行](docs/console.zh-CN.md)** · [启动 WebUI](APAS.cmd) · [连接 TUI](APAS-TUI.cmd) · [连接 MuMu](APAS-MuMu.cmd) · [代码来源](webui/UPSTREAM.md)

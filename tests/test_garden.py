@@ -150,6 +150,8 @@ def test_device_preview_and_joint_mode_cannot_send_input(monkeypatch):
     d.snapshot = lambda: SimpleNamespace(payload={"farm": project(box()["farm"])})
     hub = configure(ConsoleHub([d]))
     assert not d.plan.guarded
+    assert d.plan.store.values["AutoFarm.Strategy.Mode"] == "joint"
+    d.plan.store.values["AutoFarm.Strategy.Mode"] = "manual"
     assert "预演" in d.plan.execute("AutoFarm").detail
     assert not d.plan.config["AutoFarm"]["Scheduler"]["Enable"]
     d.driver = SimpleNamespace(farm_actions=True)
