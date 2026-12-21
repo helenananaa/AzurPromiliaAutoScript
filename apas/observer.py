@@ -206,9 +206,9 @@ class LiveInstance:
                 view = self.snapshot()
                 if view.status == "running" and self.plan.enabled:
                     self.changes.observe(view.payload["farm"], self.plan)
+                    self.plan.tick()
                 else:
                     self.changes = FarmChanges()
-                self.plan.tick()
             self._stop.wait(self.interval())
 
     def __enter__(self):

@@ -85,6 +85,8 @@ class LocalOnly:
 
 
 def create_app(hub: ConsoleHub, port: int, *, dist: Path | None = DIST):
+    if not hub.shared and (len(hub.channels) != 1 or hub.channels[0].instance.game != "apas"):
+        raise ConsoleError("独立控制台仅支持单个 APAS 实例，多实例请使用 AutoScriptCore")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(GZipMiddleware, minimum_size=1500)
     app.add_middleware(LocalOnly, port=port)

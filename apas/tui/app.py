@@ -103,6 +103,9 @@ class ConsoleTUI(App):
 
     def on_mount(self) -> None:
         self.query_one("#feedback").display = False
+        if not self.client.prefix:
+            for selector in ("#instances-title", "#instance-list", "#btn-history"):
+                self.query_one(selector).display = False
         self.set_interval(1, self._tick)
         self._tick()
 
@@ -117,6 +120,10 @@ class ConsoleTUI(App):
         self.query_one("#summary").display = event.size.height >= 15
 
     def check_action(self, action, parameters):
+        if not self.client.prefix and action in (
+            "history", "instances", "previous_instance", "next_instance", "switch_idx"
+        ):
+            return False
         if len(self.screen_stack) > 1 or isinstance(self.focused, Select):
             return False
         if action == "config":
@@ -163,7 +170,7 @@ class ConsoleTUI(App):
                 if farm
                 else runtime_lines(runtime)[0]
                 if runtime
-                else "  ".join(queue_lines(packet))
+                else "  ".join(queue_lines(packet)) if self.client.prefix else "等待家园快照"
             )
             sidebar = self.query_one(Sidebar)
             sidebar.update_instances(packet["instances"], view["name"])
@@ -270,7 +277,8 @@ class ConsoleTUI(App):
         self.push_screen(
             InfoScreen(
                 "APAS 快捷键",
-                "1–9 或 [ ] 切换实例。E 或回车查看设置，Ctrl+S 核对后保存。\nD 设备状态，T 计划与结果，E 后选择任务调度或单项任务。B 库存，H 队列，P 滚屏，L 清屏。\n地块编号为区块和格号，进度仅指当前阶段。弹窗内容为打开时的快照。\nQ 仅退出终端，后台服务继续运行。",
+                ("1–9 或 [ ] 切换实例，H 账号队列。\n" if self.client.prefix else "")
+                + "E 或回车查看设置，Ctrl+S 核对后保存。\nD 设备状态，T 计划与结果，E 后选择任务调度或单项任务。B 库存，P 滚屏，L 清屏。\n地块编号为区块和格号，进度仅指当前阶段。弹窗内容为打开时的快照。\nQ 仅退出终端，后台服务继续运行。",
             )
         )
 

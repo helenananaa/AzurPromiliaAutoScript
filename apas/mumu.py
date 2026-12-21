@@ -51,6 +51,34 @@ class Cancelled(Exception):
     pass
 
 
+class HomeMonitor(LiveInstance):
+    """Passive single-instance console. Never start a driver or acquire game input rights."""
+
+    def __init__(self, backend):
+        index = backend.vm.index
+        super().__init__(f"mumu-{index}", f"MuMu · {index}", backend.adb, backend.serial)
+        self.backend = backend
+
+    def poll(self):
+        try:
+            self.backend.verify()
+            if self.backend.has_game_process():
+                return super().poll()
+            view = Snapshot("idle", "模拟器已连接，游戏未运行。可编辑任务设置，等待家园观测。")
+            self._last = None
+        except ERRORS:
+            view = Snapshot("error", "设备或游戏进程未核验，请检查模拟器和 ADB 连接")
+        with self._lock:
+            self._view = view
+
+
+def watch_home(index, manager, adb):
+    backend = MuMuBackend(RuntimeCommandExecutor(), index, manager, adb)
+    backend.acquire(False)
+    backend.verify()
+    return HomeMonitor(backend)
+
+
 class MuMuInstance(LiveInstance):
     """Expose the same APAS projection, never expose launch arguments to a client."""
 

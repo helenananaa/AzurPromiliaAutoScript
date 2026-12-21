@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from apas.cli import main
 from apas.console import device_views
-from apas.demo import mixed
+from .home_fixtures import mixed
 from apas.preferences import configure
 from apas.tui.app import ConsoleTUI
 from apas.tui.widgets.config_modal import ConfigModal
@@ -104,7 +104,8 @@ def test_device_binding_and_config_storage(tmp_path):
 
 
 def test_api_save_guard(tmp_path):
-    hub = demo(tmp_path)
+    instances, _ = mixed(tmp_path, single=True)
+    hub = configure(ConsoleHub(instances, demo=True), tmp_path / "settings")
     headers = {"x-console-client": "1"}
     with TestClient(
         create_app(hub, 25560, dist=None), base_url="http://127.0.0.1:25560", headers=headers
@@ -138,7 +139,7 @@ def port(tmp_path):
         sock = stack.enter_context(socket.socket())
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        instances, node = mixed(tmp_path)
+        instances, node = mixed(tmp_path, single=True)
         hub = configure(ConsoleHub(instances, node=node, demo=True))
         stack.enter_context(background(node, demo=True))
         server = uvicorn.Server(
@@ -169,7 +170,7 @@ def test_cli(port, capsys):
     def run(*args):
         return main(["--connect", str(port), *args])
 
-    for cmd in ["status", "tasks", "queue", "logs", "stock", "farm", "settings"]:
+    for cmd in ["status", "tasks", "logs", "stock", "farm", "settings"]:
         assert run(cmd, "--json") == 0
         assert json.loads(capsys.readouterr().out)
     client = Client(port).connect()
@@ -178,7 +179,10 @@ def test_cli(port, capsys):
     assert run("set", SHOW + "=false", "--yes", "--revision", revision) == 0
     assert run("set", SHOW + "=true", "--yes", "--revision", revision) == 1
     assert not client.state(0)["view"]["payload"]["farm"]["show_empty"]
-    assert run("stock", "-i", "3") == 1
+    with pytest.raises(SystemExit):
+        run("stock", "-i", "3")
+    with pytest.raises(SystemExit):
+        run("queue")
 
 
 def test_garden_settings_shared_by_tui_and_api(port):
@@ -223,8 +227,10 @@ def test_tui(port):
             assert "任务计划" in app.screen.heading
             await pilot.press("escape", "2")
             await pilot.pause(0.3)
-            assert app.query_one(DataTable).row_count == 12
-            await pilot.press("b", "escape", "h", "escape", "1")
+            assert app.query_one(DataTable).row_count == 24
+            assert not app.query_one("#btn-history").display
+            assert not app.query_one("#instance-list").display
+            await pilot.press("b", "escape", "h", "1")
             await pilot.pause(0.4)
             await pilot.press("e")
             await pilot.pause(0.4)
@@ -246,11 +252,11 @@ def test_tui(port):
             await pilot.press("ctrl+s", "y")
             await pilot.pause(0.5)
             assert not client.state(0)["view"]["schedule"]["enabled"]
-            assert client.state(1)["view"]["schedule"]["enabled"]
+            with pytest.raises(ConsoleError):
+                client.state(1)
             await pilot.press("3")
             await pilot.pause(0.3)
-            assert app.index == 2 and app.packet["view"]["game"] == "alas"
-            await pilot.press("e")
+            assert app.index == 0 and app.packet["view"]["game"] == "apas"
             assert not isinstance(app.screen, ConfigModal)
             await pilot.press("q")
 

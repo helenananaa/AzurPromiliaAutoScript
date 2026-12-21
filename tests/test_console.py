@@ -7,10 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from apas.console import device_views
-from apas.demo import mixed, sample_farm
+from apas.console import device_views, parse_args
+from apas.demo import sample_farm
+from .home_fixtures import mixed
 from apas.observer import from_file, project
 from autoscript.agent.demo import Clock
+from autoscript.files import ConsoleError
 from autoscript.hub import ConsoleHub
 from autoscript.server import create_app
 from lab.vulkan_layer.test_farm import snapshot
@@ -137,9 +139,22 @@ def test_live_observation_and_expiry():
         tap.assert_not_called()
 
 
+@pytest.mark.parametrize("args", [
+    ["--demo"], ["--slots", "2"], ["--serial", "one", "--serial", "two"],
+    ["--watch-mumu", "3", "--launch-game"], ["--watch-mumu", "3", "--manage"],
+    ["--watch-mumu", "3", "--farm-actions"], ["--watch-mumu", "3", "--null-render"],
+])
+def test_standalone_rejects_demo_multi_device_and_watch_mutations(args):
+    with pytest.raises(SystemExit) as exc:
+        parse_args([*args, "--api-only"])
+    assert exc.value.code == 2
+
+
 def test_local_readonly_http_and_ws(tmp_path):
     instances, _ = mixed(tmp_path)
-    app = create_app(ConsoleHub(instances), 25560, dist=None)
+    with pytest.raises(ConsoleError, match="单个 APAS"):
+        create_app(ConsoleHub(instances), 25560, dist=None)
+    app = create_app(ConsoleHub(instances[:1]), 25560, dist=None)
     with TestClient(app, base_url="http://" + HOST) as client:
         assert client.get("/api/bootstrap").status_code == 403
         assert (
@@ -154,6 +169,7 @@ def test_local_readonly_http_and_ws(tmp_path):
         info = client.get("/api/bootstrap", headers=HEADERS).json()
         state = client.get("/api/state/0", headers=HEADERS)
         assert state.status_code == 200 and state.headers["cache-control"] == "no-store"
+        assert client.get("/api/state/1", headers=HEADERS).status_code == 404
         assert client.get("/api/state/-1", headers=HEADERS).status_code == 404
         assert client.post("/api/action/0", headers=HEADERS).status_code in (404, 405)
         assert client.get("/api/settings/0", headers=HEADERS).status_code == 404

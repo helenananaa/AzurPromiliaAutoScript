@@ -15,7 +15,7 @@ import uvicorn
 WEB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB.parent))
 
-from apas.demo import mixed
+from tests.home_fixtures import mixed
 from apas.console import serve
 from apas.preferences import configure
 from autoscript.agent.runtime import background
@@ -29,7 +29,7 @@ def main():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="ui-"))
-        instances, node = mixed(Path(directory))
+        instances, node = mixed(Path(directory), single=True)
         hub = configure(ConsoleHub(instances, node=node, demo=True))
         stack.enter_context(background(node, demo=True))
         server = uvicorn.Server(

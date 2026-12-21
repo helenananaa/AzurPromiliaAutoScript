@@ -275,3 +275,26 @@ main.dashboard {
 @media (max-width: 365px) {
   .scheduler-title h2 svg, .schedule-switch svg { display: none; }
 }
+
+.waiting-home {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  color: var(--brand);
+  font-size: 14px;
+}
+.waiting-home p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.waiting-home a {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.waiting-home svg { flex-shrink: 0; }
+@media (max-width: 540px) {
+  .waiting-home { padding: 12px; gap: 8px; font-size: 13px; }
+  .waiting-home svg { display: none; }
+}

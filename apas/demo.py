@@ -1,17 +1,5 @@
 """Synthetic views. No game files, device discovery or account data."""
 
-import time
-
-from autoscript.agent.demo import ExampleGame
-from autoscript.agent.model import Policy, Profile
-from autoscript.agent.node import LocalAgent
-from autoscript.agent.state import Journal
-from autoscript.hub import Snapshot
-
-from .observer import StaticInstance, project
-from .tasks import ScheduledDemo
-
-
 def sample_farm(now, variant=0):
     names = ["金麦", "丰盈玉米", "水灵瓜", "金麦", "丰盈玉米", "水灵瓜"]
     stock = [
@@ -90,37 +78,3 @@ def sample_farm(now, variant=0):
         "buildings": fields + [hut],
         "bag": stock,
     }
-
-
-def mixed(directory, slots=1, clock=time.time):
-    # Account identity and physical binding remain independent. V1 reservations are exclusive.
-    profiles = [
-        (
-            Profile("A", "apas", "first", "queued", enabled=True),
-            ScheduledDemo("mumu1", clock, duration=12, period=60),
-        ),
-        (
-            Profile("B", "apas", "second", "queued", enabled=True),
-            ScheduledDemo("mumu2", clock, duration=12, period=60),
-        ),
-        (
-            Profile("C", "alas", "third", "elastic", enabled=True),
-            ExampleGame("redroid1", clock, duration=12, period=60),
-        ),
-    ]
-    policy = Policy(slots=slots, min_session=5, max_session=60, idle_release=30, prewarm=5)
-    node = LocalAgent(Journal(directory, "demo"), policy, profiles, clock=clock)
-    now = int(clock())
-    instances = [
-        StaticInstance(
-            name,
-            Snapshot("idle", "模拟家园快照", {"farm": project(sample_farm(now, i))}),
-            key=key,
-            source="demo",
-        )
-        for i, (key, name) in enumerate([("A", "星原 · 一号"), ("B", "星原 · 二号")])
-    ]
-    instances.append(
-        StaticInstance("碧蓝航线", Snapshot("idle", "模拟调度"), key="C", game="alas", source="demo")
-    )
-    return instances, node

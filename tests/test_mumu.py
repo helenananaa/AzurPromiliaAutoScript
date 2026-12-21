@@ -119,7 +119,7 @@ class Emulator(MuMuBackend):
                 "game-start-ticks": "44 (game) " + " ".join(["S"] + ["0"] * 18 + ["1000"]),
                 "world-flow": "\n".join(s.replace("10000", "100004999") for s in logs()),
             }
-            if label == "game-before":
+            if label in ("game-before", "game-pid"):
                 code, out = (0, "44") if self.game_running else (1, "")
             elif label == "game-launch":
                 assert spec.mutating and spec.argv[-5:] == (
@@ -156,6 +156,31 @@ def vm(tmp_path, monkeypatch):
         "apas.mumu_backend.psutil.pid_exists", lambda pid: device.on and pid == device.pid
     )
     return device
+
+
+def test_watch_home_waits_without_launch_or_task_failures(vm, monkeypatch):
+    from apas.mumu import watch_home
+
+    vm.on = True
+    monkeypatch.setattr("apas.mumu.MuMuBackend", lambda *_: vm)
+    monitor = watch_home(3, "unused", "unused")
+    hub = configure(ConsoleHub([monitor]))
+    hub.config(0, {"revision": monitor.plan.store.revision,
+                   "changes": [{"path": "Plan.Scheduler.Enable", "value": True}]})
+    with patch.object(monitor, "read_sample", return_value=snapshot()) as read:
+        with patch.object(monitor._stop, "wait", side_effect=lambda _: monitor._stop.set()):
+            monitor._run()
+        assert not monitor.plan.history and monitor.snapshot().status == "idle"
+        assert "游戏未运行" in monitor.snapshot().detail
+        read.assert_not_called()
+        vm.game_running = True
+        monitor.poll()
+        assert monitor.snapshot().payload["farm"]
+        vm.alien = True
+        monitor.poll()
+        assert monitor.snapshot().status == "error" and not monitor.snapshot().payload
+        read.assert_called_once()
+    assert not vm.mutations()
 
 
 def test_managed_single_cycle_and_receipt(tmp_path, vm):

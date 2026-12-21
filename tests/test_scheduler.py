@@ -8,7 +8,8 @@ from unittest.mock import patch
 import pytest
 
 from apas.console import device_views
-from apas.demo import mixed, sample_farm
+from apas.demo import sample_farm
+from .home_fixtures import mixed
 from apas.observer import project
 from apas.preferences import HomeSettings, configure, schema
 from apas.tasks import TITLES, inspect_home

@@ -38,7 +38,8 @@ function Scheduler({ plan, session, view, dirty }: PanelProps & { dirty: boolean
   const next = plan.tasks.find(t => t.enabled && t.state !== 'running')
   const live = plan.tasks.some(t => t.actions)
   const disabled = !session || !revision || !!submitting || !!plan.warning
-  const status = active && !enabled ? '暂停中' : labels[plan.phase]
+  const waiting = enabled && !active && !view.payload.farm && plan.phase === 'pending'
+  const status = active && !enabled ? '暂停中' : waiting ? '等待家园' : labels[plan.phase]
   useEffect(() => {
     if (!submitting) return
     if (submitting === revision) {
@@ -84,7 +85,7 @@ function Scheduler({ plan, session, view, dirty }: PanelProps & { dirty: boolean
       <Clock3 size={14}/>
       <span>{active ? '当前' : enabled ? '下一个' : '恢复后'}</span>
       <b>{active?.title ?? next?.title ?? '暂无任务'}</b>
-      {!active && enabled && plan.next_run != null && <time>{countdown(plan.next_run,view.read_at)}</time>}
+      {!active && enabled && !waiting && plan.next_run != null && <time>{countdown(plan.next_run,view.read_at)}</time>}
     </div>
     <button type="button" className={'schedule-switch ' + (enabled ? 'pause' : 'start')}
       disabled={disabled || (!enabled && dirty)}
@@ -112,6 +113,13 @@ function Scheduler({ plan, session, view, dirty }: PanelProps & { dirty: boolean
 
 function Resources({ view }: { view: Overview }) {
   const farm = view.payload.farm
+  if (!farm) return <section className="panel waiting-home" aria-label="家园观测状态">
+    <Sprout size={22} />
+    <div><strong>{view.currentTask}</strong>
+      <p>核验家园后显示作物、库存与待领产物。当前不会执行家园任务。</p>
+    </div>
+    <Link to={'/i/'+view.id+'/device'}>运行状态</Link>
+  </section>
   const crops = farm?.plots.flatMap(p => p.crop ? [p.crop] : [])
   const summaries = [
     { title: '在田作物', value: crops?.length, extra: farm ? ' / '+farm.plots.length : '', Icon: Grid2X2 },

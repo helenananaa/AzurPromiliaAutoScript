@@ -5,7 +5,8 @@ set "PY=.venv-console\Scripts\python.exe"
 if not exist "%PY%" goto setup
 if not exist "webui\dist\index.html" goto setup
 if "%~1"=="" (
-    "%PY%" -B -m apas.console --demo --settings-dir .console.local --open
+    echo APAS - connect to one running MuMu. The game will not be started.
+    "%PY%" -B -m apas.console --watch-mumu --settings-dir .console.local --open
 ) else (
     "%PY%" -B -m apas.console --file "%~f1" --settings-dir .console.local --open
 )

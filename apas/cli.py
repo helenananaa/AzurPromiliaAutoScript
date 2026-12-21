@@ -145,7 +145,7 @@ def task_lines(plan):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="APAS 本机控制台，实例从 1 开始计数")
+    parser = argparse.ArgumentParser(description="APAS 单实例控制台，账号队列仅在 Core 共享模式可用")
     parser.add_argument(
         "command",
         choices=[
@@ -170,6 +170,8 @@ def main(argv=None):
     parser.add_argument("--revision", help="set 使用此前查看的设置版本")
     parser.add_argument("--yes", action="store_true", help="确认保存观测设置")
     args = parser.parse_intermixed_args(argv)
+    if not args.shared and (args.command == "queue" or args.instance != 1):
+        parser.error("账号队列和切换实例仅适用于 --shared 模式")
     index = args.instance - 1
     cmd = args.command
     if cmd in ("pause", "resume"):

@@ -8,7 +8,6 @@ import {
   Eye,
   House,
   LayoutGrid,
-  ListOrdered,
   Menu,
   Monitor,
   Moon,
@@ -33,74 +32,12 @@ const pages = [
   { path: 'overview', label: '家园总览', Icon: LayoutGrid },
   { path: 'planner', label: '联合规划', Icon: CalendarClock },
   { path: 'stock', label: '种子库存', Icon: Boxes },
-  { path: 'queue', label: '账号队列', Icon: ListOrdered },
   { path: 'settings', label: '观测设置', Icon: Settings2 },
   { path: 'device', label: '运行状态', Icon: Monitor },
 ]
 const sources = { demo: '模拟演示', file: '离线快照', device: '设备观测' }
 const time = (n: number | null) =>
   n == null ? '—' : new Date(n * 1000).toLocaleTimeString('zh-CN', { hour12: false })
-const policy = { resident: '常驻', elastic: '弹性', queued: '轮换' }
-
-function Queue({ packet }: { packet: Packet }) {
-  const node = packet.nodes[0]
-  if (!node)
-    return (
-      <section className="panel">
-        <h2>
-          <Eye />
-          只读观测
-        </h2>
-        <p>当前来源未加入调度。使用 --demo 可以查看跨游戏模拟轮换。</p>
-      </section>
-    )
-  return (
-    <section className="panel">
-      <div className="row heading">
-        <h2>
-          <ListOrdered />
-          本机队列
-        </h2>
-        <b>
-          槽位 {node.used} / {node.slots}
-        </b>
-      </div>
-      <p>{location.pathname.startsWith('/apas/') ? '本页列出星原实例。全部游戏及共享槽位请查看本机总览。' : '演示使用模拟驱动，槽位会自动交接。家园样例保持不变。'}</p>
-      <div className="scroll">
-        <table className="queue">
-          <thead>
-            <tr>
-              {['实例', '游戏', '模式', '优先级', '状态', '排位', '唤醒时间', '任务到期'].map((v) => (
-                <th key={v}>{v}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {node.profiles.map((row) => {
-              const account = packet.instances.find((i) => i.key === row.id)!
-              return (
-                <tr key={row.id}>
-                  <td>
-                    <Link to={'/i/' + account.id + '/overview'}>{account.name}</Link>
-                  </td>
-                  <td>{row.game.toUpperCase()}</td>
-                  <td>{policy[row.mode]}</td>
-                  <td>{row.priority}</td>
-                  <td>
-                    {statusLabel[account.status]} {row.successor && '→ ' + row.successor}
-                  </td>
-                  <td>{row.position ?? '—'}</td>
-                  <td>{time(row.wake_at)}</td>
-                  <td>{time(row.next_run)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}
 
 function Lifecycle({ runtime: r }: { runtime: DeviceRuntime }) {
   const goal = {
@@ -224,22 +161,20 @@ export function App() {
         {failure && (
           <>
             <button onClick={reconnect}>重新连接</button>
-            <Link to="/i/0/overview">返回首个实例</Link>
+            <Link to="/i/0/overview">返回控制台</Link>
           </>
         )}
       </main>
     )
-  const { view, nodes } = packet
+  const { view } = packet
   const farm = view.payload.farm
-  const node = nodes[0]
   const runtime = view.payload.runtime
   const base = '/i/' + instance + '/'
   if (section === 'start' || (section === 'schedule' && !view.schedule && view.game === 'apas')) {
     return <Navigate replace to={base + (view.schedule ? 'schedule' : 'overview')} />
   }
-  const other = view.game !== 'apas' && !['device', 'queue'].includes(page.path)
-  const title = runtime && page.path === 'overview' && !farm ? '设备总览' : other ? view.name : page.label
-  const dashboard = page.path === 'schedule' && !other
+  const title = runtime && page.path === 'overview' && !farm ? '设备总览' : page.label
+  const dashboard = page.path === 'schedule'
   return (
     <>
       <header>
@@ -253,7 +188,15 @@ export function App() {
           </i>
           APAS
         </Link>}
-        <InstanceTabs instances={packet.instances} />
+        {location.pathname.startsWith('/apas/') && packet.instances.length > 1 ? (
+          <InstanceTabs instances={packet.instances} />
+        ) : (
+          <div className="instance-tabs">
+            <span className={'instance-tab current ' + view.status}>
+              <Monitor size={15} /> {view.name} · {statusLabel[view.status]}
+            </span>
+          </div>
+        )}
         <span className="source">
           <Eye size={15} />
           {sources[view.source]} · {runtime?.render === 'null_trial' ? '空渲染会话' : '游戏只读'}
@@ -284,11 +227,10 @@ export function App() {
           .filter(
             (p) =>
               !runtime ||
-              (p.path !== 'queue' && (runtime.goal === 'home' || ['overview', 'device'].includes(p.path))),
+              runtime.goal === 'home' || ['overview', 'device'].includes(p.path),
           )
           .filter((p) => p.path !== 'schedule' || view.schedule)
           .filter((p) => p.path !== 'planner' || view.source === 'file')
-          .filter((p) => view.game === 'apas' || ['queue', 'device'].includes(p.path))
           .map(({ Icon, path, label }) => (
             <NavLink className="nav" key={path} end to={base + path}>
               <Icon size={18} />
@@ -300,11 +242,6 @@ export function App() {
           <span>
             <Radio size={16} /> 本机服务已连接
           </span>
-          {node && (
-            <Link to={base + 'queue'}>
-              {location.pathname.startsWith('/apas/') ? '共享槽位' : '模拟槽位'} {node.used} / {node.slots}
-            </Link>
-          )}
         </footer>
       </aside>
       {menu && view.schedule && <Dialog title="选择任务" close={() => setMenu(false)}>
@@ -318,22 +255,14 @@ export function App() {
           </small>
           <h1>{title}</h1>
           <span>
-            {page.path === 'queue' || other
-                ? node
-                  ? '本机模拟调度 · ' + node.profiles.length + ' 个实例'
-                  : '未启用调度'
-                : farm
-                  ? (view.source === 'demo' ? '模拟快照' : '家园快照') +
-                    '　' +
-                    farm.at.slice(0, 19).replace('T', ' ') +
-                    '  UTC+8'
-                  : view.currentTask}
+            {farm
+              ? (view.source === 'demo' ? '模拟快照' : '家园快照') +
+                '　' + farm.at.slice(0, 19).replace('T', ' ') + '  UTC+8'
+              : view.currentTask}
           </span>
         </div>}
         {runtime && ['device', 'overview'].includes(page.path) && <Lifecycle runtime={runtime} />}
-        {runtime && !farm && page.path === 'overview' ? null : page.path === 'queue' || other ? (
-          <Queue packet={packet} />
-        ) : page.path === 'device' ? (
+        {runtime && !farm && page.path === 'overview' ? null : page.path === 'device' ? (
           <Device packet={packet} />
         ) : page.path === 'schedule' ? (
           <SchedulePage view={view} session={session} task={task} />
@@ -362,7 +291,7 @@ export function App() {
           <p>
             在「运行总览」启停调度，查看已启用的任务与运行日志。通过任务配置目录选择任一任务，包括未启用的任务。移动端点击左上角菜单打开目录。
           </p>
-          <p>暂停调度后仍保留采样。演示数据不会影响游戏。实机授权会话可以投种、领取整箱产物。</p>
+          <p>暂停调度后仍保留采样。仅单独授权的实机收播会话可以投种、领取整箱产物。</p>
           <p>
             地块按区块和格号排序，排列不代表地图位置。选择地块可查看当前阶段进度与预计成熟时间。无种子不代表可以播种。
           </p>
