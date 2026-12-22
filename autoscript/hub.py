@@ -9,19 +9,7 @@ from datetime import datetime
 from threading import RLock
 from typing import Protocol
 
-from .agent.node import LocalAgent
-
-STATES = {
-    "busy": "running",
-    "draining": "stopping",
-    "blocked": "unknown",
-    "idle": "idle",
-    "sleeping": "sleeping",
-    "queued": "queued",
-    "paused": "paused",
-    "starting": "starting",
-    "failed": "failed",
-}
+from .files import ConsoleError, check
 
 
 @dataclass(frozen=True)
@@ -57,9 +45,9 @@ class Channel:
         self._view = None
         self._event = None
 
-    def observe(self, row):
+    def observe(self):
         view = self.instance.snapshot()
-        status = STATES[row["phase"]] if row else view.status
+        status = view.status
         summary = {
             "id": self.id,
             "key": self.instance.key,
@@ -118,21 +106,18 @@ class Channel:
 
 
 class ConsoleHub:
-    def __init__(self, instances: list[Instance], *, node: LocalAgent | None = None, demo=False, shared=False):
-        bindings = {i.key: i.game for i in instances}
-        if not instances or len(bindings) != len(instances):
-            raise ValueError("需要唯一的实例标识")
+    def __init__(self, instances: list[Instance], *, demo=False, shared=False):
+        # Only the Core adapter can group native views for host routing.
+        check(shared or len(instances) == 1, "独立控制台仅支持单个 APAS 实例")
+        check(instances and all(i.game == "apas" for i in instances)
+              and len({i.key for i in instances}) == len(instances), "需要唯一的 APAS 实例标识")
         self.shared = shared
-        if node and bindings != {p.id: p.game for p in node.profiles.values() if not shared or p.game == "apas"}:
-            raise ValueError("实例和队列不匹配")
         self.mode = "demo" if demo else "readonly"
         self.channels = [Channel(instance, index) for index, instance in enumerate(instances)]
-        self.node = node
         self._lock = RLock()
 
     def preview(self, index, command):
         """Run a read-only draft calculation without holding the hub lock during the solve."""
-        from .files import check
         with self._lock:
             check(0 <= index < len(self.channels), "实例不存在")
             channel = self.channels[index]
@@ -148,7 +133,6 @@ class ConsoleHub:
         return preview(snapshot, values)
 
     def calibrate(self, index, command):
-        from .files import check
         with self._lock:
             check(not self.shared and 0 <= index < len(self.channels), "该实例不能请求校准")
             store = self.channels[index].settings
@@ -173,22 +157,11 @@ class ConsoleHub:
                         str(change.get("path", "")).startswith(plan.active + ".")
                         for change in command["changes"] if isinstance(change, dict)
                     ):
-                        from .files import ConsoleError
                         raise ConsoleError("操作核验中，请等待本轮结束后再修改任务")
                     result = store.save(command["revision"], command["changes"])
                     plan.changed()
             else:
                 result = store.save(command["revision"], command["changes"])
-            if plan and any(".Scheduler." in change["path"] for change in command["changes"]):
-                if self.node and (not self.shared or self.mode == "demo"):
-                    key = channel.instance.key
-                    with self.node.synchronized():
-                        record = self.node.records[key]
-                        if not record.token and not self.node.closing:
-                            if channel.plan.status()["next_run"] is None:
-                                self.node.pause(key)
-                            elif record.phase in ("paused", "sleeping"):
-                                self.node.wake(key)
             channel.log(channel._event[0] if channel._event else "idle", result["message"])
             return result
 
@@ -196,14 +169,10 @@ class ConsoleHub:
         if not 0 <= index < len(self.channels):
             raise IndexError
         with self._lock:
-            nodes = [self.node.status()] if self.node else []
-            if nodes and self.shared:
-                nodes[0]["profiles"] = [row for row in nodes[0]["profiles"] if row["game"] == "apas"]
-            rows = {row["id"]: row for node in nodes for row in node["profiles"]}
-            instances = [ch.observe(rows.get(ch.instance.key)) for ch in self.channels]
+            channel = self.channels[index]
+            summary = channel.observe()
             return {
                 "mode": self.mode,
-                "nodes": nodes,
-                "instances": instances,
-                "view": self.channels[index].state(instances[index], after),
+                "instances": [summary],
+                "view": channel.state(summary, after),
             }

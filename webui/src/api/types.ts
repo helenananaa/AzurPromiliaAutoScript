@@ -1,8 +1,5 @@
 export type Mode = 'readonly' | 'demo' | 'automation'
 export type Status =
-  | 'queued'
-  | 'sleeping'
-  | 'paused'
   | 'idle'
   | 'starting'
   | 'running'
@@ -70,22 +67,6 @@ export type Farm = {
   workers: (number | null)[]
   exp: number | null
 }
-export type QueueNode = {
-  node: string
-  slots: number
-  used: number
-  closing: boolean
-  profiles: {
-    id: string
-    game: string
-    mode: 'queued' | 'elastic' | 'resident'
-    priority: number
-    position: number | null
-    wake_at: number | null
-    next_run: number | null
-    successor: string
-  }[]
-}
 export type Task = {
   name: string
   group?: string
@@ -135,7 +116,7 @@ export type Overview = Instance & {
   logs: Logs
   read_at: string
 }
-export type Packet = { view: Overview; mode: Mode; instances: Instance[]; nodes: QueueNode[] }
+export type Packet = { view: Overview; mode: Mode; instances: Instance[] }
 export type Bootstrap = { session: string; mode: Mode; labels: string[]; version: number }
 
 export type Value = boolean | string

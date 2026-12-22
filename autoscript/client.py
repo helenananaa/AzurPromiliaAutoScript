@@ -47,7 +47,9 @@ class Client:
 
     def state(self, index, after=-1):
         packet = self.request(f"state/{index}?after={after}")
-        check([i["name"] for i in packet["instances"]] == self.labels, "实例列表已变化，请重新连接")
+        view = packet["view"]
+        check(0 <= index < len(self.labels) and view["id"] == index
+              and view["name"] == self.labels[index], "实例已变化，请重新连接")
         return packet
 
     def document(self, index):

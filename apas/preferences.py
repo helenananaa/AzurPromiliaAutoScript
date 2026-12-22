@@ -1,10 +1,9 @@
-"""Shared profile settings. Only a local null-render host can authorize farm input."""
+"""Per-home settings. Only a local null-render host can authorize farm input."""
 
 from dataclasses import replace
 from pathlib import Path
 
-from autoscript.agent.state import fingerprint
-from autoscript.files import ConsoleError
+from autoscript.files import ConsoleError, fingerprint
 from autoscript.scheduler import TaskPlan, Result
 from autoscript.settings import Field, Schema, SettingsStore
 
@@ -266,23 +265,21 @@ def execute_task(name, source, store, live):
     return dispatch(source, rule, store)
 
 
-def configure(hub, directory: Path | None = None, *, explicit_preview=False):
+def configure(hub, directory: Path | None = None, *, explicit_preview=False,
+              observing=False, bindings=None, clock=None):
     for channel in hub.channels:
         inst = channel.instance
-        if inst.game != "apas":
-            continue
         if getattr(inst, "goal", "home") != "home":
             continue
         device = inst.source == "device"
         identity = inst.device_binding if device else inst.key
-        observing = explicit_preview and hub.node is None
         if explicit_preview and device:
             # A standalone farm session may have input authority. Never edit its switches
             # or reuse another host profile's receipts on the same emulator.
-            account = hub.node.profiles[inst.key].account if hub.node else None
+            account = bindings[inst.key] if bindings else None
             identity = ["host-v2", identity, account]
         filename = fingerprint([inst.game, inst.source, identity]) + ".json"
-        scheduled = device or (hub.node is not None and hub.mode == "demo")
+        scheduled = device or (clock is not None and inst.source == "demo")
         # Shared host sessions must never inherit an independent session's input authority.
         live = bool(device and not hub.shared and getattr(getattr(inst, "driver", None), "farm_actions", False))
         if live:
@@ -300,7 +297,7 @@ def configure(hub, directory: Path | None = None, *, explicit_preview=False):
         if scheduled:
             journal = store.path.with_suffix(".apas.tasks") if store.path and device else None
             # Demo and offline data never carry over task evidence to real devices.
-            kwargs = {"clock": hub.node.clock} if hub.node else {}
+            kwargs = {"clock": clock} if clock is not None else {}
             channel.plan = TaskPlan(
                 store,
                 {**({"HomeCheck": "状态校准"} if compact else TITLES), **HOME_TASKS},
@@ -312,11 +309,6 @@ def configure(hub, directory: Path | None = None, *, explicit_preview=False):
             )
             if device and not observing:
                 inst.plan = channel.plan
-            elif not device:
-                hub.node.drivers[inst.key].plan = channel.plan
-                if channel.plan.status()["next_run"] is None:
-                    # A previously paused demo profile must not reserve a slot on startup.
-                    hub.node.profiles[inst.key] = replace(hub.node.profiles[inst.key], enabled=False)
         if device and not observing:
             inst.interval = lambda settings=store: int(settings.values["Home.Observer.Interval"])
     return hub

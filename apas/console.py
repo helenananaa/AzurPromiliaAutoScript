@@ -11,9 +11,7 @@ from pathlib import Path
 
 import uvicorn
 
-from autoscript.agent.model import AgentError
-from autoscript.agent.state import lease
-from autoscript.files import ConsoleError
+from autoscript.files import ConsoleError, LeaseError, lease
 from autoscript.hub import ConsoleHub
 from autoscript.server import DIST, create_app
 
@@ -112,7 +110,7 @@ def main():
             try:
                 driver = mumu.build(args, args.mumu)
                 hub = stack.enter_context(mumu.running(driver, args.settings_dir))
-            except (ConsoleError, AgentError) as exc:
+            except ConsoleError as exc:
                 parser.error(str(exc))
             except (OSError, ValueError, RuntimeError):
                 parser.error("无法初始化 MuMu，请先运行 python -m apas.mumu --index 编号 预检")
@@ -151,7 +149,7 @@ def main():
                 configure(hub, args.settings_dir)
             if watching:
                 stack.enter_context(inst)
-        except AgentError:
+        except LeaseError:
             parser.error("该设备的计划已被其他服务占用，请连接原服务")
         except (ConsoleError, OSError):
             parser.error("观测设置不可用，请检查目录、版本及字段")

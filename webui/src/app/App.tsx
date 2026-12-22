@@ -17,7 +17,6 @@ import {
   Sun,
   TriangleAlert,
 } from 'lucide-react'
-import { InstanceTabs } from '../components/InstanceTabs'
 import { TaskCatalog } from '../components/TaskCatalog'
 import { Dialog } from '../components/Dialog'
 import { statusLabel, useSession } from '../api/session'
@@ -190,15 +189,11 @@ export function App() {
           </i>
           APAS
         </Link>}
-        {location.pathname.startsWith('/apas/') && packet.instances.length > 1 ? (
-          <InstanceTabs instances={packet.instances} />
-        ) : (
-          <div className="instance-tabs">
-            <span className={'instance-tab current ' + view.status}>
-              <Monitor size={15} /> {view.name} · {statusLabel[view.status]}
-            </span>
-          </div>
-        )}
+        <div className="instance-tabs">
+          <span className={'instance-tab current ' + view.status}>
+            <Monitor size={15} /> {view.name} · {statusLabel[view.status]}
+          </span>
+        </div>
         <span className="source">
           <Eye size={15} />
           {sources[view.source]} · {runtime?.render === 'null_trial' ? '空渲染会话' : '游戏只读'}

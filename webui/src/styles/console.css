@@ -179,8 +179,7 @@ footer svg {
   width: 19px;
 }
 .icon-button:hover,
-.nav:hover,
-.instance-tab:not(.current):hover {
+.nav:hover {
   background: var(--surface-muted);
 }
 .source {

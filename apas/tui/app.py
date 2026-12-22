@@ -14,7 +14,6 @@ from textual.widgets import Footer, Label, Select
 
 from apas.cli import (
     STATES,
-    queue_lines,
     runtime_lines,
     stock_lines,
     summary,
@@ -62,18 +61,13 @@ class ConsoleTUI(App):
         Binding("c", "config", "配置", show=False),
         Binding("t", "tasks", "计划"),
         Binding("d", "device", "设备"),
-        Binding("h", "history", "队列"),
         Binding("b", "stock", "库存"),
-        Binding("i", "instances", "实例"),
-        Binding("left_square_bracket", "previous_instance", "上一个", show=False),
-        Binding("right_square_bracket", "next_instance", "下一个", show=False),
         Binding("r", "refresh_data", "刷新"),
         Binding("p", "toggle_scroll", "滚屏", show=False),
         Binding("l", "clear_log", "清屏", show=False),
         Binding("question_mark", "help", "帮助", key_display="?"),
         Binding("f1", "help", "帮助", show=False),
         Binding("q", "quit", "退出", priority=True),
-        *(Binding(str(i), f"switch_idx({i})", f"实例{i}", show=False) for i in range(1, 10)),
     )
 
     def __init__(self, client: Client, index=0):
@@ -82,7 +76,6 @@ class ConsoleTUI(App):
         self.index = index
         self.packet = None
         self.is_busy = False
-        self._epoch = 0
         self._reading = False
         self.cursor = -1
 
@@ -103,9 +96,6 @@ class ConsoleTUI(App):
 
     def on_mount(self) -> None:
         self.query_one("#feedback").display = False
-        if not self.client.prefix:
-            for selector in ("#instances-title", "#instance-list", "#btn-history"):
-                self.query_one(selector).display = False
         self.set_interval(1, self._tick)
         self._tick()
 
@@ -120,10 +110,6 @@ class ConsoleTUI(App):
         self.query_one("#summary").display = event.size.height >= 15
 
     def check_action(self, action, parameters):
-        if not self.client.prefix and action in (
-            "history", "instances", "previous_instance", "next_instance", "switch_idx"
-        ):
-            return False
         if len(self.screen_stack) > 1 or isinstance(self.focused, Select):
             return False
         if action == "config":
@@ -140,13 +126,13 @@ class ConsoleTUI(App):
         self.query_one("#clock", Label).update(datetime.now().strftime("%H:%M:%S"))
         if not self.is_busy and not self._reading:
             self._reading = True
-            self._load_dashboard(self._epoch, self.index)
+            self._load_dashboard(self.index)
 
     @work(group="data")
-    async def _load_dashboard(self, epoch, index):
+    async def _load_dashboard(self, index):
         try:
             packet = await asyncio.to_thread(self.client.state, index, self.cursor)
-            if epoch != self._epoch or self.is_busy or len(self.screen_stack) > 1:
+            if self.is_busy or len(self.screen_stack) > 1:
                 return
             self.packet = packet
             view = packet["view"]
@@ -170,10 +156,8 @@ class ConsoleTUI(App):
                 if farm
                 else runtime_lines(runtime)[0]
                 if runtime
-                else "  ".join(queue_lines(packet)) if self.client.prefix else "等待家园快照"
+                else "等待家园快照"
             )
-            sidebar = self.query_one(Sidebar)
-            sidebar.update_instances(packet["instances"], view["name"])
             self.query_one("#btn-config").disabled = not view["config_revision"]
             self.query_one("#btn-stock").disabled = not farm
             self.query_one(TaskTable).update_tasks(list(fields(farm)) if farm else [])
@@ -192,12 +176,10 @@ class ConsoleTUI(App):
             widget.write_entries(entries, self.cursor)
             self.refresh_bindings()
         except ConsoleError as exc:
-            if epoch == self._epoch and len(self.screen_stack) == 1:
+            if len(self.screen_stack) == 1:
                 self._clear(str(exc))
         finally:
             self._reading = False
-            if epoch != self._epoch:
-                self._tick()
 
     def _clear(self, title):
         self.packet = None
@@ -208,10 +190,6 @@ class ConsoleTUI(App):
         self.query_one("#identity", Label).update(title)
         for name in ("#summary", "#activity"):
             self.query_one(name, Label).update("")
-        self.query_one(Sidebar).update_instances(
-            [{"name": label, "status": "unknown"} for label in self.client.labels],
-            self.client.labels[self.index],
-        )
         self.query_one("#btn-config").disabled = True
         self.query_one("#btn-stock").disabled = True
         self.refresh_bindings()
@@ -219,34 +197,13 @@ class ConsoleTUI(App):
     def action_refresh_data(self):
         self._tick()
 
-    def action_previous_instance(self):
-        self.action_switch_idx((self.index - 1) % len(self.client.labels) + 1)
-
-    def action_next_instance(self):
-        self.action_switch_idx((self.index + 1) % len(self.client.labels) + 1)
-
-    def action_switch_idx(self, idx):
-        if self.is_busy or idx == self.index + 1 or not 1 <= idx <= len(self.client.labels):
-            return
-        self.index = idx - 1
-        self._epoch += 1
-        self._clear("切换中…")
-        self._tick()
-
-    def on_sidebar_instance_selected(self, event: Sidebar.InstanceSelected):
-        self.action_switch_idx(self.client.labels.index(event.instance_name) + 1)
-
     def on_sidebar_action_triggered(self, event: Sidebar.ActionTriggered):
         if not self.is_busy:
             {
                 "config": self.action_config,
-                "history": self.action_history,
                 "stock": self.action_stock,
                 "refresh": self.action_refresh_data,
             }[event.action]()
-
-    def action_instances(self):
-        self.action_history()
 
     def action_device(self):
         if self.packet:
@@ -264,10 +221,6 @@ class ConsoleTUI(App):
             self.push_screen(PlanScreen("任务计划 · 本次快照", "\n".join(task_lines(plan))),
                              lambda task: self._open_config(self.index, task) if task else None)
 
-    def action_history(self):
-        if self.packet:
-            self.push_screen(InfoScreen("账号队列 · 本次快照", "\n".join(queue_lines(self.packet))))
-
     def action_stock(self):
         farm = self.packet["view"]["payload"].get("farm") if self.packet else None
         if farm:
@@ -277,8 +230,7 @@ class ConsoleTUI(App):
         self.push_screen(
             InfoScreen(
                 "APAS 快捷键",
-                ("1–9 或 [ ] 切换实例，H 账号队列。\n" if self.client.prefix else "")
-                + "E 或回车查看设置，Ctrl+S 核对后保存。\nD 设备状态，T 计划与结果，E 后选择任务调度或单项任务。B 库存，P 滚屏，L 清屏。\n地块编号为区块和格号，进度仅指当前阶段。弹窗内容为打开时的快照。\nQ 仅退出终端，后台服务继续运行。",
+                "E 或回车查看设置，Ctrl+S 核对后保存。\nD 设备状态，T 计划与结果，E 后选择任务调度或单项任务。B 库存，P 滚屏，L 清屏。\n地块编号为区块和格号，进度仅指当前阶段。弹窗内容为打开时的快照。\nQ 仅退出终端，后台服务继续运行。",
             )
         )
 

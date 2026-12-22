@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from autoscript.agent.state import fingerprint
+from autoscript.files import fingerprint
 from autoscript.hub import Snapshot
 from lab.vulkan_layer.farm import Reader, inspect_model, integer, same_session, show
 

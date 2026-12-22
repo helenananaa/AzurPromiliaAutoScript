@@ -152,7 +152,7 @@ def create_app(hub: ConsoleHub, port: int, *, dist: Path | None = DIST):
                 packet = await run_in_threadpool(hub.read, index, after)
                 view = packet["view"]
                 after = view["logs"]["cursor"]
-                identity = (view["revision"], packet["instances"], packet["nodes"])
+                identity = (view["revision"], packet["instances"])
                 if identity == previous:
                     await ws.send_json({"read_at": view["read_at"], "logs": view["logs"]})
                 else:

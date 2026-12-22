@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from threading import RLock
 
-from .agent.state import atomic_json, fingerprint
-from .files import check, read_json
+from .files import atomic_json, check, fingerprint, read_json
 from .scheduler_contract import validate_alas_scheduler_config
 
 TZ = timezone(timedelta(hours=8))

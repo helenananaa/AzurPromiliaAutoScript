@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from autoscript.agent.demo import Clock
+from .home_fixtures import Clock
 from autoscript.files import ConsoleError
 from autoscript.hub import ConsoleHub
 from autoscript.server import create_app

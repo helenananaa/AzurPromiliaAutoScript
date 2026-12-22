@@ -202,8 +202,8 @@ try {
   await page.context().setOffline(false)
   await expect(page.locator('dl')).toBeVisible({ timeout: 12000 })
   // Feed an isolated device view through the same client, with synthetic counters.
-  sample.nodes = []
-  sample.instances = sample.instances.slice(0, 1)
+  expect(sample).not.toHaveProperty("nodes")
+  expect(sample.instances).toHaveLength(1)
   sample.view.payload.runtime = {
     mode: 'attached',
     index: 3,

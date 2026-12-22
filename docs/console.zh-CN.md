@@ -1,6 +1,6 @@
 # APAS 家园控制台
 
-APAS 可以独立运行，也可以作为 [AutoScriptCore 插件](#作为-autoscriptcore-插件运行)使用。插件模式只预演种地。SDK v2 由宿主渲染结构化页面，v1 保留专属页面。
+APAS 独立运行无需安装 Core，也可以作为 [AutoScriptCore 插件](#作为-autoscriptcore-插件运行)使用。插件模式只预演种地。SDK v2 由宿主渲染结构化页面，v1 保留专属页面。
 
 同一后台支持 WebUI、终端和 CLI。调度、配置和运行记录按模拟器实例隔离。[普通连接](mumu.zh-CN.md)仅观测状态。[空渲染会话](null-render.zh-CN.md)可按目标导航。额外启用本机收播权限后，调度器可通过游戏原有按钮领取和投种。网页和设置文件不能请求启动模拟器、关机或切换账号。
 
@@ -67,7 +67,12 @@ pwsh -NoProfile -Command {
 2. 通过「游戏专属页面」进入同一实例，在「家园生产」切换到联合规划并试算。移动端通过左上角菜单选择任务，点击「总览」返回宿主。
 3. 独立服务与宿主各自启动时使用不同会话。连接宿主的专属 CLI 可用 `python -m apas.cli --shared --connect 25570 tasks`。核心托管的实例不会实际投种或领箱。实机收播仍需单独运行下文的授权入口。
 
-只有安装了 AutoScriptCore 的 Python 使用共享实现。缺少该库时，独立模式使用仓库内的兼容实现。不要让独立服务和宿主同时管理同一个设备。
+### 单账号任务和宿主调度
+
+- 独立服务只连接一个游戏会话。任务计划负责当前家园的校准、收播、生产、重试和下次执行时间。等待任务到期时保持当前会话。
+- 宿主使用插件返回的忙闲状态、下次执行时间和退出结果安排账号。修改家园任务总开关不会主动唤醒、暂停或轮换宿主账号。请在 Core 中选择实例、查看排队情况或调整账号状态。
+- WebUI 和 TUI 只显示当前家园。CLI 的 `pause` 和 `resume` 只修改家园任务总开关。旧的 `queue` 命令已移除，家园状态接口只返回选中实例，不再包含 `nodes` 字段。Core 的账号状态由宿主 `/api/overview` 提供。
+- 设备命令和 ADB 工具可使用已安装的 Core 库，缺少该库时使用本地实现。两种启动方式共用同一套 [MuMu 会话锁和恢复记录](mumu.zh-CN.md#归属和恢复)。不要让两个服务同时管理同一设备。
 
 ## 用三个前端连接同一服务
 
@@ -211,7 +216,7 @@ $serial = Read-Host 'ADB 序列号'
 
 ## 开发接口与边界
 
-- [autoscript/agent](../autoscript/agent/) 为单实例托管保留资源互斥、归属核验和状态恢复。不要让两个服务同时管理一台设备。
+- [SessionGuard](../apas/lifecycle.py) 负责设备互斥和未完成会话的恢复。[MuMu 驱动](../apas/mumu.py) 核对设备身份与本轮回执。[宿主适配器](../apas/shared.py) 向 Core 报告执行状态和安全退出结果。
 - [ConsoleHub](../autoscript/hub.py) 在独立模式下对外提供一个家园实例。控制台事件日志保存在内存中，任务核验摘要可独立持久化。
 - [HTTP 和 WebSocket](../autoscript/server.py) 只监听本机 IPv4 回环地址。GET 请求使用 `X-Console-Client: 1`，`/api/bootstrap` 返回会话与实例列表，`/api/state/{index}?after=-1` 提供状态。浏览器通过同源 `/api/live/{index}` 订阅 `console.v1` 和会话令牌，每秒接收变化或心跳。`/api/settings/{index}` 读取或保存观测偏好，写入需要 `X-Console-Session`、确认标记和当前配置版本。独立模式的 `calibrate_all`、`calibrate_planting`、`calibrate_production` 和 `calibrate_food` 只允许空变更列表，不能保存设置或触发游戏输入。浏览器无法提交文件路径、ADB 参数或任务命令。未实现多用户鉴权，勿公开端口。
 - [APAS 观测适配](../apas/observer.py) 仅发布家园字段和必要的运行摘要。原始快照可能包含隐私信息，请勿提交到仓库。代码复用清单见 [UPSTREAM](../webui/UPSTREAM.md)。
@@ -226,4 +231,4 @@ $serial = Read-Host 'ADB 序列号'
 & $py -B webui/e2e/run.py
 ```
 
-这些测试不验证真实账号轮换、断电后的游戏进程恢复或长期挂机。
+无 Core 时自动跳过宿主专用测试。安装 Core 并提供宿主模块后，可验证插件交接。测试使用模拟设备，不覆盖真实断电恢复或长期挂机。

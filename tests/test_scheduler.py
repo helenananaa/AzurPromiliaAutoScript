@@ -1,4 +1,4 @@
-"""APAS scheduler tests using fake time, synthetic observer data and the real local queue."""
+"""APAS scheduler tests using fake time, synthetic observer data and a single home."""
 
 import json
 from datetime import datetime, timedelta
@@ -9,11 +9,10 @@ import pytest
 
 from apas.console import device_views
 from apas.demo import sample_farm
-from .home_fixtures import mixed
+from .home_fixtures import Clock, home
 from apas.observer import project
 from apas.preferences import HomeSettings, configure, schema
 from apas.tasks import TITLES, inspect_home
-from autoscript.agent.demo import Clock
 from autoscript.files import ConsoleError
 from autoscript.hub import ConsoleHub, Snapshot
 from autoscript.scheduler import MASTER, TZ, Result, TaskPlan, get_next_task, task_delay
@@ -178,41 +177,19 @@ def test_storage_error_stops_dispatch(tmp_path):
     assert plan.status()["next_run"] is None
 
 
-def test_slots_control_dispatch_and_wake(tmp_path):
+def test_reading_dashboard_never_dispatches_tasks():
     clock = Clock()
-    views, node = mixed(tmp_path, clock=clock)
-    hub = configure(ConsoleHub(views, node=node, demo=True))
-
-    def switch(value):
-        hub.config(
-            0, {"revision": hub.config(0)["revision"], "changes": [{"path": MASTER, "value": value}]}
-        )
-
-    with node.open():
-        node.tick()
-        for _ in range(10):
-            assert not hub.read(0)["view"]["schedule"]["history"]
-        clock.now += 1
-        node.tick()
-        assert not hub.read(1)["view"]["schedule"]["history"]
-        switch(False)
-        clock.now += 1
-        node.tick()
-        assert node.records["A"].phase == "paused"
-        assert len(hub.read(0)["view"]["schedule"]["history"]) == 1
-        switch(True)
-        for _ in range(95):
-            clock.now += 1
-            node.tick()
-            assert node.used <= 1
-        assert [r["name"] for r in hub.read(0)["view"]["schedule"]["history"]] == ["HomeCheck"]
-        assert hub.read(1)["view"]["schedule"]["history"]
-        assert hub.read(2)["view"]["schedule"] is None
+    hub = configure(ConsoleHub([home(clock)], demo=True), clock=clock)
+    for _ in range(4):
+        assert not hub.read(0)["view"]["schedule"]["history"]
+    hub.channels[0].plan.tick()
+    assert [r["name"] for r in hub.read(0)["view"]["schedule"]["history"]] == ["HomeCheck"]
 
 
 def test_device_opt_in_and_profile_isolation(tmp_path):
     instances = device_views(["hidden-serial", "second"], "adb")
-    hub = configure(ConsoleHub(instances), tmp_path)
+    hub = configure(ConsoleHub(instances[:1]), tmp_path)
+    other = configure(ConsoleHub(instances[1:]), tmp_path)
     plan = hub.channels[0].plan
     assert plan.status()["phase"] == "paused"
     plan.tick()
@@ -220,7 +197,7 @@ def test_device_opt_in_and_profile_isolation(tmp_path):
     hub.config(0, {"revision": hub.config(0)["revision"], "changes": [{"path": MASTER, "value": True}]})
     plan.tick()
     assert not plan.history[-1]["success"]
-    assert not hub.channels[1].plan.enabled
+    assert not other.channels[0].plan.enabled
     assert "hidden-serial" not in json.dumps(hub.read(0))
     restored = configure(ConsoleHub(device_views(["hidden-serial"], "adb")), tmp_path)
     assert restored.channels[0].plan.history == plan.history
@@ -256,28 +233,22 @@ def test_confirmed_transitions_and_backoff():
     assert not plan.task_call("HomeCheck")
 
 
-def test_throttled_tasks_and_single_instance_sleep(tmp_path):
+def test_pause_resume_preserves_next_run():
     clock = Clock()
-    views, node = mixed(tmp_path, clock=clock)
-    hub = configure(ConsoleHub(views, node=node, demo=True))
-    with node.open():
-        for _ in range(12):
-            node.tick()
-            clock.now += 1
-        assert node.records["A"].phase == "sleeping"
-        hub.config(
-            0, {"revision": hub.config(0)["revision"], "changes": [{"path": MASTER, "value": False}]}
-        )
-        assert node.records["A"].phase == "paused"
-        hub.config(
-            0, {"revision": hub.config(0)["revision"], "changes": [{"path": MASTER, "value": True}]}
-        )
-        assert node.records["A"].phase == "queued"
-        before = len(hub.channels[0].plan.history)
-        for _ in range(15):
-            node.tick()
-            clock.now += 1
-        assert len(hub.channels[0].plan.history) == before
+    hub = configure(ConsoleHub([home(clock)], demo=True), clock=clock)
+    plan = hub.channels[0].plan
+    plan.tick()
+    due = plan.status()["next_run"]
+    assert due > clock()
+    for enabled in (False, True):
+        hub.config(0, {"revision": hub.config(0)["revision"],
+                       "changes": [{"path": MASTER, "value": enabled}]})
+        assert plan.status()["phase"] == ("waiting" if enabled else "paused")
+    assert plan.status()["next_run"] == due
+    for _ in range(15):
+        plan.tick()
+        clock.now += 1
+    assert len(plan.history) == 1
 
 
 def test_live_loop_uses_validated_snapshots_and_no_inputs(tmp_path):
@@ -333,19 +304,11 @@ def test_live_loop_uses_validated_snapshots_and_no_inputs(tmp_path):
     assert hub.read(0)["view"]["payload"]["farm"]["pending"][0]["quantity"] == 3
 
 
-def test_persisted_pause_does_not_take_slot_at_startup(tmp_path):
+def test_persisted_pause_prevents_work_on_restart(tmp_path):
     clock = Clock()
-    for run in range(2):
-        views, node = mixed(tmp_path / str(run), clock=clock)
-        hub = configure(ConsoleHub(views, node=node, demo=True), tmp_path / "prefs")
-        with node.open():
-            if not run:
-                hub.config(
-                    0,
-                    {
-                        "revision": hub.config(0)["revision"],
-                        "changes": [{"path": MASTER, "value": False}],
-                    },
-                )
-            node.tick()
-            assert node.records["A"].phase == "paused" and node.records["B"].token
+    hub = configure(ConsoleHub([home(clock)], demo=True), tmp_path, clock=clock)
+    hub.config(0, {"revision": hub.config(0)["revision"], "changes": [{"path": MASTER, "value": False}]})
+    restarted = configure(ConsoleHub([home(clock)], demo=True), tmp_path, clock=clock)
+    plan = restarted.channels[0].plan
+    plan.tick()
+    assert plan.status()["phase"] == "paused" and not plan.history

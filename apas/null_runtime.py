@@ -6,8 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from autoscript.agent.state import atomic_json, fingerprint
-from autoscript.files import ConsoleError, check, read_json
+from autoscript.files import ConsoleError, atomic_json, check, fingerprint, read_json
 from lab.vulkan_layer.farm import PACKAGE
 
 from .null_build import ARTIFACT, DIGEST, NAME, verify

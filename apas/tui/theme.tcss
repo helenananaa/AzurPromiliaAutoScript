@@ -133,7 +133,7 @@ Switch:focus > .switch--slider {
 #task-table { height: 3fr; max-height: 100%; min-height: 6; }
 #log-view { height: 2fr; min-height: 5; }
 #log-header-bar { background: #0d151f; }
-#log-title, #task-table-title, #instances-title, #actions-title { color: #74d9bf; }
+#log-title, #task-table-title, #actions-title { color: #74d9bf; }
 .log-ctrl-btn, .action-btn {
     height: 1;
     border: none;

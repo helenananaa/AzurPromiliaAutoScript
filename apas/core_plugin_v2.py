@@ -1,7 +1,6 @@
 """APAS for AutoScriptCore SDK 2.0.0. The shared host owns UI and device lifecycle."""
 
-from autoscript.agent.state import fingerprint
-from autoscript.files import ConsoleError
+from autoscript.files import ConsoleError, fingerprint
 from autoscript_core import AgentError
 from autoscript_core.agent.model import require
 from autoscript_host.sdk_v2 import Console, GamePlugin, Group, validate_changes
@@ -10,21 +9,21 @@ from . import core_plugin as v1
 from .workspace_v2 import STATUS, result_page, unavailable, workspace
 
 
-def _device_label(hub, instance):
+def _device_label(node, instance):
     if instance.source == "device":
         kind, binding = "设备", instance.device_binding
     elif instance.source == "demo":
-        kind, binding = "模拟设备", hub.node.drivers[instance.key].resources
+        kind, binding = "模拟设备", node.drivers[instance.key].resources
     else:
         kind, binding = "离线快照", instance.key
     return f"星原{kind} · {fingerprint(['apas', kind, binding])[:10]}"
 
 
-def _console(hub, index):
+def _console(hub, index, node):
     channel = hub.channels[index]
-    observing = hub.node is None
+    observing = node is None
     native = v1.console(hub, index, readonly=observing, legacy_sections=False)
-    alias = _device_label(hub, channel.instance)
+    alias = _device_label(node, channel.instance)
     label = alias if channel.instance.source == "device" else native.label
     writable = native.save is not None
     supported = bool(channel.settings and "HomeProduction" in channel.settings.schema.panels)
@@ -89,14 +88,14 @@ def bind(node, keys, views, demo, settings):
         require(len(views) == len(keys) and all(view.game == "apas" for view in views),
                 "APAS 观测实例不匹配")
         if node is not None:
-            require({view.key for view in views} == set(keys), "APAS 实例与队列不匹配")
+            require({view.key for view in views} == set(keys), "APAS 实例与宿主不匹配")
     try:
         hub = v1.make_hub(node, keys, views, demo, settings, explicit_preview=True)
     except ConsoleError as exc:
         raise AgentError(str(exc)) from None
     except (OSError, ValueError, KeyError):
         raise AgentError("请核对 APAS 实例与配置目录") from None
-    return Group({key: _console(hub, i) for i, key in enumerate(keys)}, native_hub=hub)
+    return Group({key: _console(hub, i, node) for i, key in enumerate(keys)}, native_hub=hub)
 
 
 plugin = GamePlugin("apas", bind, v1.demo, v1.factory, v1.observe, v1.validate)

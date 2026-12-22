@@ -9,18 +9,16 @@ import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Event, RLock, Thread
+from uuid import uuid4
 
 import psutil
 
-from autoscript.agent.model import AgentError, Observation, Policy, Profile
-from autoscript.agent.node import LocalAgent
-from autoscript.agent.runtime import drain
-from autoscript.agent.state import Journal, atomic_json, fingerprint, lease
 from autoscript.attached_adb import RuntimeBackendError
-from autoscript.files import ConsoleError, check, read_json
+from autoscript.files import ConsoleError, atomic_json, check, fingerprint, lease, read_json
 from autoscript.hub import ConsoleHub, Snapshot
 from autoscript.runtime_command import RuntimeCommandExecutor, RuntimeExecutionPolicy
 
+from .lifecycle import SessionGuard
 from .mumu_backend import MuMuBackend
 from .null_build import ARTIFACT, verify
 from .null_navigation import enter_world, navigate_home
@@ -109,7 +107,7 @@ class MuMuInstance(LiveInstance):
 
 
 class MuMuDriver:
-    """ALAS GameDriver contract with one pinned MuMu generation and a cooperative worker."""
+    """One pinned MuMu generation and a cooperative worker."""
 
     def __init__(
         self,
@@ -163,15 +161,9 @@ class MuMuDriver:
         self.failure = ""
         self.events = []
         self.phase = "pending"
-        self.detail = "等待本机槽位"
+        self.detail = "等待连接设备"
         self.instance = MuMuInstance(self)
         self.backend.sleep = self._sleep
-
-    def revision(self):
-        return self.instance.plan.revision if self.instance.plan else self.binding
-
-    def cutoff(self, now):
-        return None
 
     def _sleep(self, seconds):
         if self.cancel.wait(seconds):
@@ -214,32 +206,16 @@ class MuMuDriver:
         self.worker = Thread(target=self._run, name="apas-mumu", daemon=False)
         self.worker.start()
 
-    def request_yield(self, token, reason):
-        check(token == self.token, "启动标识已改变")
-        self.cancel.set()
-
     def prove_stopped(self, token):
         if self.worker and self.worker.is_alive() or self.recovery_path.exists():
             return False
         return getattr(self, "recovered_token", None) == token or self.backend.stopped()
 
-    def observe(self, token):
-        if token != self.token or not self.worker:
-            return Observation("unknown", detail="没有可核对的本轮工作进程")
+    def verify_release(self, token):
+        """Check the receipt after the worker has exited, including external attachments."""
+        check(token == self.token and self.worker and not self.worker.is_alive()
+              and self.safe and not self.recovery_path.exists(), "未确认本轮设备会话已释放")
         state = self.status()
-        if self.worker.is_alive():
-            if self.cancel.is_set() or state["phase"] == "draining":
-                return Observation("draining", detail=state["detail"])
-            if not state["ready"]:
-                return Observation("starting", detail=state["detail"])
-            plan = self.instance.plan
-            if plan:
-                view = plan.status()
-                if view["phase"] == "waiting":
-                    return Observation("idle", view["next_run"], view["revision"], state["detail"])
-            return Observation("busy", detail=state["detail"])
-        if not self.safe:
-            return Observation("unknown", detail="释放未核实，保留槽位")
         proof, _ = read_json(
             self.directory / (self.instance.key + ".receipt.json"), "本轮运行回执", limit=65536
         )
@@ -250,9 +226,8 @@ class MuMuDriver:
             and proof.get("released") is True
             and proof.get("phase") == self.phase
             and proof.get("mode") == state["mode"],
-            "收据与本轮启动不匹配",
+            "未确认释放，收据与本轮启动不匹配",
         )
-        return Observation("failed" if self.failure else "stopped", detail=self.failure or self.detail)
 
     def _home(self):
         view = self.instance
@@ -442,24 +417,14 @@ def state_directory():
     return Path(os.environ["LOCALAPPDATA"]) / "APAS" / "lifecycle"
 
 
-def make_node(driver):
-    key = driver.instance.key
-    return LocalAgent(
-        Journal(driver.directory, key),
-        Policy(slots=1, start_timeout=driver.timeout * 4 + 180, drain_timeout=180),
-        [(Profile(key, "apas", key, "resident", enabled=False), driver)],
-    )
-
-
 @contextmanager
 def running(driver, settings_dir):
-    """Reserve before boot. A previous token must be reconciled, never adopted."""
-    node = make_node(driver)
+    """Hold exclusive ownership until the worker and its durable receipt agree."""
     view = driver.instance
     with ExitStack() as stack:
-        stack.enter_context(node.open(recovery_only=True))
+        session = stack.enter_context(SessionGuard(driver).own())
         check(not driver.recovery_path.exists(), "空渲染恢复记录未清除，请先运行 --restore-null")
-        check(not node.used, "上一次释放未核实，请先核对实例并执行 --reconcile")
+        check(not session.token, "上一次释放未核实，请先核对实例并执行 --reconcile")
         if driver.null_render:
             verify(ARTIFACT)
         if settings_dir and driver.goal == "home":
@@ -467,40 +432,27 @@ def running(driver, settings_dir):
             settings_dir.mkdir(parents=True, exist_ok=True)
             stack.enter_context(lease(settings_dir / (view.device_binding + ".schedule.lock")))
         hub = configure(ConsoleHub([view]), settings_dir)
-        node.wake(view.key)
-        # Same cadence as the ALAS background node. Keep the lock even if a receipt is missing.
-        errors = []
-
-        def monitor():
-            try:
-                while not driver.finished.wait(0.5):
-                    node.tick()
-            except (AgentError, OSError) as exc:
-                errors.append(exc)
-                driver.cancel.set()
-
-        monitor_thread = Thread(target=monitor, name="apas-local-agent")
+        token = uuid4().hex
+        session.reserve(token)
         try:
-            node.tick()
-            check(driver.worker is not None, "生命周期未启动")
-            monitor_thread.start()
+            driver.start(token)
             yield hub
         finally:
             driver.cancel.set()
             if driver.worker and driver.worker.ident is not None:
                 driver.worker.join()
-            if monitor_thread.ident is not None:
-                monitor_thread.join()
-            drain(node)
-            if errors:
-                raise AgentError("本机队列记录异常，已停止设备会话") from errors[0]
+                driver.verify_release(token)
+                session.clear(token)
+
+
+def reconcile(driver):
+    with SessionGuard(driver).own() as session:
+        session.reconcile(driver)
 
 
 def restore_pending(driver):
-    node = make_node(driver)
-    key = driver.instance.key
-    with node.open(recovery_only=True):
-        token = node.records[key].token
+    with SessionGuard(driver).own() as session:
+        token = session.token
         check(token and driver.recovery_path.exists(), "没有可核对的空渲染恢复记录")
         env = NullEnvironment(driver.backend, driver.directory, driver.binding, token)
         env.load()
@@ -509,7 +461,7 @@ def restore_pending(driver):
         env.restore()
         # Explicit recovery ends as an external attachment. It cannot grant shutdown rights.
         driver.recovered_token = token
-        node.reconcile(key)
+        session.reconcile(driver)
 
 
 def add_options(parser):
@@ -585,10 +537,8 @@ def main():
             print("空渲染环境已恢复，保留模拟器")
         elif args.reconcile:
             check(not driver.recovery_path.exists(), "请先执行 --restore-null 并核实恢复结果")
-            node = make_node(driver)
-            with node.open(recovery_only=True):
-                node.reconcile(driver.instance.key)
-            print("已核实模拟器停止，旧槽位已释放")
+            reconcile(driver)
+            print("已核实模拟器停止，旧会话已清除")
         elif not (args.manage or args.attach):
             data = driver.backend.info()
             print(f"MuMu {args.index} · Android 15 · 只读预检")
@@ -620,7 +570,7 @@ def main():
         return 130
     except ERRORS as exc:
         print(
-            str(exc) if isinstance(exc, (ConsoleError, AgentError)) else "无法核验 MuMu 运行环境",
+            str(exc) if isinstance(exc, ConsoleError) else "无法核验 MuMu 运行环境",
             file=sys.stderr,
         )
         return 1

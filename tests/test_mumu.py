@@ -1,4 +1,4 @@
-"""No external programs or devices. Exercise the real host, agent and command vectors."""
+"""No external programs or devices. Exercise the real host, session guard and command vectors."""
 
 import json
 import time
@@ -7,7 +7,7 @@ from unittest.mock import call, patch
 
 import pytest
 
-from apas.mumu import MuMuDriver, make_node, restore_pending, running
+from apas.mumu import MuMuDriver, SessionGuard, reconcile, restore_pending, running
 from apas.mumu_backend import (
     Machine,
     MuMuBackend,
@@ -16,13 +16,16 @@ from apas.mumu_backend import (
     world_complete,
 )
 from apas.preferences import configure
-from autoscript.agent.model import AgentError
 from autoscript.attached_adb import AttachedAdb
-from autoscript.files import ConsoleError
+from autoscript.files import ConsoleError, fingerprint
 from autoscript.hub import ConsoleHub
 from autoscript.runtime_command import RuntimeCommandResult
 from lab.vulkan_layer.farm import ACTIVITY, PACKAGE
 from lab.vulkan_layer.test_farm import snapshot
+
+
+def saved_token(driver):
+    return json.loads(SessionGuard(driver).path.read_text("utf8"))["records"][driver.instance.key]["token"]
 
 
 def logs():
@@ -189,12 +192,13 @@ def test_managed_single_cycle_and_receipt(tmp_path, vm):
         assert driver.finished.wait(3)
         assert hub.read(0)["view"]["payload"]["runtime"]["phase"] == "stopped"
         assert driver.safe and driver.ready and not driver.failure
-        assert driver.observe("wrong").phase == "unknown"
+        with pytest.raises(ConsoleError):
+            driver.verify_release("wrong")
     assert vm.mutations() == ["mumu-launch", "adb-connect", "game-launch", "mumu-shutdown"]
     proof = json.loads((tmp_path / "mumu-3.receipt.json").read_text("utf8"))
     assert proof["released"] and proof["token"] == driver.token
     assert vm.serial not in json.dumps(proof)
-    assert not make_node(driver).journal.read()["records"]["mumu-3"]["token"]
+    assert not saved_token(driver)
 
 
 @pytest.mark.parametrize("goal", ["android", "foreground", "world"])
@@ -228,9 +232,9 @@ def test_manual_launch_permission(tmp_path, vm):
 
 
 @pytest.mark.parametrize("change", ["pid", "timestamp", "listener"])
-def test_unknown_identity_keeps_slot(tmp_path, vm, change):
+def test_unknown_identity_keeps_session(tmp_path, vm, change):
     driver = MuMuDriver(vm, tmp_path, goal="android", manage=True)
-    with pytest.raises(AgentError, match="未确认"), running(driver, None):
+    with pytest.raises(ConsoleError, match="未确认"), running(driver, None):
         for _ in range(100):
             if driver.ready:
                 break
@@ -246,19 +250,17 @@ def test_unknown_identity_keeps_slot(tmp_path, vm, change):
     new = MuMuDriver(vm, tmp_path, manage=True)
     with pytest.raises(ConsoleError, match="上一次"), running(new, None):
         pytest.fail("unsafe relaunch")
-    node = make_node(new)
-    with node.open(recovery_only=True):
-        with pytest.raises(AgentError):
-            node.reconcile("mumu-3")
-        vm.alien = vm.on = False
-        node.reconcile("mumu-3")
-        assert node.used == 0
+    with pytest.raises(ConsoleError):
+        reconcile(new)
+    vm.alien = vm.on = False
+    reconcile(new)
+    assert not saved_token(new)
 
 
 def test_ambiguous_launch_never_retries(tmp_path, vm):
     vm.fail_command = "mumu-launch"
     driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
-    with pytest.raises(AgentError), running(driver, None):
+    with pytest.raises(ConsoleError), running(driver, None):
         assert driver.finished.wait(3)
     assert vm.mutations() == ["mumu-launch"] and not driver.safe
 
@@ -281,7 +283,7 @@ def test_manager_rejects_ambiguous_flags(vm):
 
 def test_only_one_supervisor(tmp_path, vm):
     driver = MuMuDriver(vm, tmp_path, goal="android", manage=True)
-    with running(driver, None), pytest.raises(AgentError), running(MuMuDriver(vm, tmp_path), None):
+    with running(driver, None), pytest.raises(ConsoleError), running(MuMuDriver(vm, tmp_path), None):
         pytest.fail("double claim")
     assert not vm.on
 
@@ -342,16 +344,16 @@ def test_home_waits_for_two_samples_then_finishes_plan(tmp_path, vm, null_render
     assert not vm.on
 
 
-def test_receipt_replacement_cannot_free_slot(tmp_path, vm):
+def test_receipt_replacement_cannot_clear_session(tmp_path, vm):
     vm.on = True
     driver = MuMuDriver(vm, tmp_path, goal="android", once=True)
-    with pytest.raises(AgentError, match="未确认"), running(driver, None):
+    with pytest.raises(ConsoleError, match="未确认"), running(driver, None):
         assert driver.finished.wait(3)
         path = tmp_path / "mumu-3.receipt.json"
         proof = json.loads(path.read_text("utf8"))
         proof["token"] = "a-different-run"
         path.write_text(json.dumps(proof), encoding="utf8")
-    assert make_node(driver).journal.read()["records"]["mumu-3"]["token"]
+    assert saved_token(driver)
     assert vm.on and "mumu-shutdown" not in vm.mutations()
 
 
@@ -371,11 +373,11 @@ def test_foreground_is_not_home_or_world(tmp_path, vm):
 def test_restart_does_not_reconcile_different_generation(tmp_path, vm):
     driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
     vm.fail_command = "mumu-launch"
-    with pytest.raises(AgentError), running(driver, None):
+    with pytest.raises(ConsoleError), running(driver, None):
         assert driver.finished.wait(3)
     vm.vm = Machine(3, 2, vm.vm.port, tmp_path)
     other = MuMuDriver(vm, tmp_path, manage=True, once=True)
-    with pytest.raises(AgentError), make_node(other).open(recovery_only=True):
+    with pytest.raises(ConsoleError), SessionGuard(other).own():
         pytest.fail("different instance must not adopt stale reservations")
     assert vm.mutations() == ["mumu-launch"]
 
@@ -413,10 +415,10 @@ def test_null_lifecycle_and_reservation(vm, tmp_path, failed):
             obs.progress.side_effect = ConsoleError("sampling")
         if failed == "cleanup":
             env.restore.side_effect = ConsoleError("cleanup")
-            with pytest.raises(AgentError), running(driver, None):
+            with pytest.raises(ConsoleError), running(driver, None):
                 assert driver.finished.wait(3)
             assert not driver.safe and not driver.restored and vm.on
-            assert make_node(driver).journal.read()["records"]["mumu-3"]["token"] == driver.token
+            assert saved_token(driver) == driver.token
             driver.recovery_path.write_text("{}", encoding="utf8")
             new = MuMuDriver(vm, tmp_path, once=True)
             with pytest.raises(ConsoleError, match="restore-null"), running(new, None):
@@ -426,7 +428,7 @@ def test_null_lifecycle_and_reservation(vm, tmp_path, failed):
             env.restore.side_effect = driver.recovery_path.unlink
             restore_pending(new)
             environment.assert_called_with(vm, tmp_path, new.binding, driver.token)
-            assert not make_node(new).journal.read()["records"]["mumu-3"]["token"]
+            assert not saved_token(new)
             assert vm.on and "mumu-shutdown" not in vm.mutations()
         else:
             with running(driver, None):
@@ -451,4 +453,55 @@ def test_null_lifecycle_and_reservation(vm, tmp_path, failed):
 def test_invalid_render_options(vm, tmp_path, options):
     with pytest.raises(ConsoleError):
         MuMuDriver(vm, tmp_path, **options)
+    assert not vm.commands
+
+
+def test_old_session_requires_verified_recovery(tmp_path, vm):
+    driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
+    key = "mumu-3"
+    resources = {"account:apas/mumu-3", "mumu:3", "adb:" + vm.vm.serial}
+    record = {
+        "schema": "alas-headless.node-state/v1",
+        "node": key,
+        "claims": sorted(fingerprint(r) for r in resources),
+        "identities": {key: fingerprint(sorted(resources) + ["apas", driver.binding])},
+        "records": {key: {"phase": "busy", "token": "b" * 32, "started": 1800000000,
+                          "since": 1800000000, "revision": "old"}},
+    }
+    path = tmp_path / "node-mumu-3.json"
+    path.write_text(json.dumps(dict(record, checksum=fingerprint(record))), encoding="utf8")
+    with pytest.raises(ConsoleError, match="上一次"), running(driver, None):
+        pytest.fail("unverified legacy session was adopted")
+    assert not vm.commands
+    reconcile(driver)
+    assert not saved_token(driver)
+    with running(driver, None):
+        assert driver.finished.wait(3)
+        assert driver.safe and driver.token != "b" * 32
+    assert not saved_token(driver)
+
+
+def test_no_boot_before_reservation_is_durable(tmp_path, vm):
+    driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
+    with patch("apas.lifecycle.atomic_json", side_effect=OSError), pytest.raises(OSError), running(driver, None):
+        pytest.fail("started without a durable reservation")
+    assert not vm.commands and driver.worker is None
+
+
+def test_corrupt_session_fails_closed(tmp_path, vm):
+    driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
+    path = SessionGuard(driver).path
+    path.write_text('{"checksum":"invalid"}', encoding="utf8")
+    with pytest.raises(ConsoleError, match="损坏"), running(driver, None):
+        pytest.fail("corrupt reservation was overwritten")
+    assert not vm.commands and path.read_text("utf8") == '{"checksum":"invalid"}'
+
+
+def test_abandoned_session_blocks_same_port_on_different_index(tmp_path, vm):
+    driver = MuMuDriver(vm, tmp_path, manage=True, once=True)
+    with SessionGuard(driver).own() as guard:
+        guard.reserve("a" * 32)
+    vm.vm = Machine(4, 1, vm.vm.port, tmp_path)
+    with pytest.raises(ConsoleError, match="端口"), running(MuMuDriver(vm, tmp_path), None):
+        pytest.fail("reused unresolved resource")
     assert not vm.commands

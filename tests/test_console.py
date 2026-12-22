@@ -1,6 +1,8 @@
 """Offline P0/P1 contract tests. Only synthetic state is used."""
 
 import json
+import subprocess
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -9,9 +11,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from apas.console import device_views, parse_args
 from apas.demo import sample_farm
-from .home_fixtures import mixed
+from .home_fixtures import Clock, home
 from apas.observer import from_file, project
-from autoscript.agent.demo import Clock
 from autoscript.files import ConsoleError
 from autoscript.hub import ConsoleHub
 from autoscript.server import create_app
@@ -21,28 +22,17 @@ HOST = "127.0.0.1:25560"
 HEADERS = {"x-console-client": "1"}
 
 
-def test_mixed_instances_one_slot(tmp_path):
-    clock = Clock()
-    instances, node = mixed(tmp_path, clock=clock)
-    hub = ConsoleHub(instances, node=node, demo=True)
-    assert [i.game for i in instances] == ["apas", "apas", "alas"]
-    with node.open():
-        starts = []
-        for _ in range(100):
-            node.tick()
-            packet = hub.read(0)
-            assert packet["nodes"][0]["used"] <= 1
-            starts += [i["key"] for i in packet["instances"] if i["status"] == "starting"]
-            clock.now += 1
-        assert starts[:4] == ["A", "B", "C", "A"]
-        assert len(packet["view"]["payload"]["farm"]["plots"]) == 24
-        assert len(hub.read(1)["view"]["payload"]["farm"]["plots"]) == 12
-        assert "farm" not in hub.read(2)["view"]["payload"]
-        cursor = packet["view"]["logs"]["cursor"]
-        assert not hub.read(0, cursor)["view"]["logs"]["entries"]
-        assert hub.read(0, -1)["view"]["logs"]["reset"]
-        assert len(hub.read(0)["view"]["logs"]["entries"]) >= 4
-        assert "mumu1" not in json.dumps(packet)
+def test_one_home_with_independent_log_cursors():
+    hub = ConsoleHub([home()], demo=True)
+    packet = hub.read(0)
+    assert set(packet) == {"mode", "instances", "view"}
+    assert len(packet["instances"]) == 1
+    assert len(packet["view"]["payload"]["farm"]["plots"]) == 24
+    cursor = packet["view"]["logs"]["cursor"]
+    assert not hub.read(0, cursor)["view"]["logs"]["entries"]
+    assert hub.read(0, -1)["view"]["logs"]["reset"]
+    with pytest.raises(IndexError):
+        hub.read(1)
 
 
 def test_device_aliases_and_identity():
@@ -84,7 +74,7 @@ def test_projection_whitelist_and_stack_order(tmp_path):
     for source in [farm, {"farm": farm, "tmp_texts": ["private"], "pid": 999}]:
         path.write_text(json.dumps(source), encoding="utf8")
         packet = ConsoleHub([from_file(path)]).read(0)
-        assert packet["nodes"] == [] and packet["mode"] == "readonly"
+        assert "nodes" not in packet and packet["mode"] == "readonly"
         assert "private" not in json.dumps(packet)
         data = packet["view"]["payload"]["farm"]
         assert data["plots"][0]["crop"]["water"][0] is None
@@ -151,7 +141,7 @@ def test_standalone_rejects_demo_multi_device_and_watch_mutations(args):
 
 
 def test_local_readonly_http_and_ws(tmp_path):
-    instances, _ = mixed(tmp_path)
+    instances = [home(), home(variant=1)]
     with pytest.raises(ConsoleError, match="单个 APAS"):
         create_app(ConsoleHub(instances), 25560, dist=None)
     app = create_app(ConsoleHub(instances[:1]), 25560, dist=None)
@@ -185,3 +175,30 @@ def test_local_readonly_http_and_ws(tmp_path):
         ) as sock:
             assert sock.receive_json()["view"]["payload"] == state.json()["view"]["payload"]
             assert "view" not in sock.receive_json()
+
+
+def test_standalone_without_core_or_an_embedded_agent():
+    # Run a fresh interpreter even when pytest itself is hosted by Core.
+    source = """
+import importlib.util
+import sys
+from unittest.mock import patch
+
+find = importlib.util.find_spec
+def standalone(name, *args, **kwargs):
+    if name.split(".")[0] in ("autoscript_core", "autoscript_host"):
+        return None
+    return find(name, *args, **kwargs)
+
+sys.modules.update(autoscript_core=None, autoscript_host=None)
+with patch.object(importlib.util, "find_spec", standalone):
+    from apas import auto_farm, cli, console, mumu
+    from apas.tui import app
+    from tests.home_fixtures import Clock, home
+    clock = Clock()
+    hub = console.configure(console.ConsoleHub([home(clock)], demo=True), clock=clock)
+    hub.channels[0].plan.tick()
+    assert hub.read(0)["view"]["schedule"]["history"]
+    assert not any(".agent." in name and name.startswith("autoscript.") for name in sys.modules)
+"""
+    subprocess.run([sys.executable, "-B", "-c", source], check=True, timeout=30)

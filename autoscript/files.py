@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -44,3 +47,52 @@ def read_json(path: Path, label: str, *, limit: int = 4 << 20) -> tuple[dict, st
         raise
     except (OSError, ValueError, RecursionError) as exc:
         raise ConsoleError(f"{label} 无法读取，请检查文件是否完整及可访问") from exc
+
+
+class LeaseError(ConsoleError):
+    """An exclusive device or settings lock could not be acquired."""
+
+
+def fingerprint(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def atomic_json(path: Path, value):
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(value, f, ensure_ascii=False, allow_nan=False, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.025)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def lease(path: Path):
+    # Kernel locks, not PID files. A dead process cannot indefinitely block recovery.
+    check(path.resolve() == path, "归属锁路径发生重定向")
+    with path.open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise LeaseError("设备或配置正在被另一个服务使用") from None
+        yield

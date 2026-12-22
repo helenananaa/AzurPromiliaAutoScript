@@ -3,8 +3,10 @@
 from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
 
-from autoscript.agent.model import Observation, StartRefused, require
-from autoscript.agent.state import Record, lease
+from autoscript_core.agent.model import AgentError, Observation, StartRefused, require
+from autoscript.files import ConsoleError, lease
+
+from .lifecycle import SessionGuard
 
 from . import mumu
 
@@ -37,29 +39,25 @@ class ManagedSlot:
         self.binding = self.driver.binding
         self.resources = self.driver.resources
         self.settings_dir = settings_dir
-        self.legacy = mumu.make_node(self.driver)
+        self.session = SessionGuard(self.driver)
         self.requested = False
         self.cleared = True
 
     @contextmanager
     def own(self):
-        # Mirror the reservation in the native journal so the original recovery
-        # tools still have the exact token after an interrupted null-render run.
-        native = self.legacy
         with ExitStack() as stack:
-            stack.enter_context(native.journal.own(native.resources))
-            records = native.journal.restore(native.identities)
-            require(not any(r.token for r in records.values()), "请先在 APAS 核对并恢复旧会话")
-            require(not self.driver.recovery_path.exists(), "请先用 APAS 恢复原空渲染设置")
-            if self.instance.goal == "home" and self.settings_dir:
-                self.settings_dir.mkdir(parents=True, exist_ok=True)
-                stack.enter_context(
-                    lease(self.settings_dir / (self.instance.device_binding + ".schedule.lock"))
-                )
+            try:
+                stack.enter_context(self.session.own())
+                require(not self.session.token, "请先在 APAS 核对并恢复旧会话")
+                require(not self.driver.recovery_path.exists(), "请先用 APAS 恢复原空渲染设置")
+                if self.instance.goal == "home" and self.settings_dir:
+                    self.settings_dir.mkdir(parents=True, exist_ok=True)
+                    stack.enter_context(
+                        lease(self.settings_dir.resolve() / (self.instance.device_binding + ".schedule.lock"))
+                    )
+            except ConsoleError as exc:
+                raise AgentError(str(exc)) from None
             yield
-
-    def _mirror(self, record):
-        self.legacy.journal.save(self.legacy.identities, {self.instance.key: record})
 
     def revision(self):
         return self.instance.plan.revision if self.instance.plan else self.binding
@@ -94,23 +92,41 @@ class ManagedSlot:
         new.instance.plan = self.instance.plan
         new.instance.interval = self.instance.interval
         self.instance.current = new.instance
-        self._mirror(Record("starting", token=token))
+        self.session.reserve(token)
         self.requested, self.cleared = False, False
         new.start(token)
 
     def request_yield(self, token, reason):
-        self.driver.request_yield(token, reason)
+        require(token == self.driver.token, "启动标识已改变")
+        self.driver.cancel.set()
         self.requested = True
 
     def observe(self, token):
         if self.cleared:
             return Observation("unknown", detail="上次会话未完成交接，请核对并恢复")
-        result = self.driver.observe(token)
-        if result.phase not in {"failed", "stopped"}:
-            return result
-        if not self.driver.prove_stopped(token):
+        driver = self.driver
+        if token != driver.token or not driver.worker:
+            return Observation("unknown", detail="没有可核对的本轮工作进程")
+        state = driver.status()
+        if driver.worker.is_alive():
+            if driver.cancel.is_set() or state["phase"] == "draining":
+                return Observation("draining", detail=state["detail"])
+            if not state["ready"]:
+                return Observation("starting", detail=state["detail"])
+            plan = driver.instance.plan
+            if plan:
+                view = plan.status()
+                if view["phase"] == "waiting":
+                    return Observation("idle", view["next_run"], view["revision"], state["detail"])
+            return Observation("busy", detail=state["detail"])
+        try:
+            driver.verify_release(token)
+        except ConsoleError:
+            return Observation("unknown", detail="无法核对本轮释放回执")
+        if not driver.prove_stopped(token):
             return Observation("unknown", detail="模拟器退出尚未确认")
-        self._mirror(Record("paused"))
+        result = Observation("failed" if driver.failure else "stopped", detail=driver.failure or driver.detail)
+        self.session.clear(token)
         self.cleared = True
         if result.phase == "failed" or not self.requested:
             return result

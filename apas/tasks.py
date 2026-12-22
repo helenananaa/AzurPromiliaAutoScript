@@ -1,7 +1,5 @@
 """Household tasks consume the existing verified public projection, never the UI or an ADB path."""
 
-from autoscript.agent.demo import ExampleGame
-from autoscript.agent.model import Observation
 from autoscript.scheduler import Result
 from autoscript.settings import Field
 from .garden import HOME_TASKS, add_garden_fields
@@ -131,40 +129,3 @@ class FarmChanges:
                     plan.task_call(name)
                 self.baseline[name] = value
         self.previous = signatures
-
-
-class ScheduledDemo(ExampleGame):
-    """Only tick an APAS plan while holding this account's simulated slot."""
-
-    plan = None
-
-    def revision(self):
-        return self.plan.revision if self.plan else super().revision()
-
-    def observe(self, token):
-        if not self.plan:
-            return super().observe(token)
-        if token != self.token:
-            return Observation("unknown")
-        if self.release_at is not None:
-            if self.clock() < self.release_at:
-                return Observation("draining")
-            self.token = None
-            state = self.plan.status()
-            if state["next_run"] is None:
-                return Observation("stopped")
-            return Observation("released", state["next_run"], state["revision"])
-        self.plan.tick()
-        state = self.plan.status()
-        if state["next_run"] is None:
-            self.token = None
-            return Observation("stopped")
-        if state["phase"] == "waiting":
-            return Observation("idle", state["next_run"], state["revision"])
-        return Observation("busy", detail="执行模拟家园巡检")
-
-    def request_yield(self, token, reason):
-        if self.plan:
-            # All synthetic inspections finish within observe(). No in-flight action remains.
-            self.busy_until = self.clock()
-        super().request_yield(token, reason)

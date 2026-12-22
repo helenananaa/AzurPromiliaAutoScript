@@ -14,30 +14,12 @@ STATES = {
     "idle": "待命",
     "running": "运行中",
     "starting": "启动中",
-    "stopping": "交接中",
-    "sleeping": "休眠中",
-    "paused": "已暂停",
-    "queued": "排队中",
+    "stopping": "停止中",
+    "stopped": "已退出",
     "unknown": "待核实",
     "failed": "失败",
     "error": "读取失败",
 }
-
-
-def queue_lines(packet):
-    if not packet["nodes"]:
-        return ["当前仅观测，未加入队列"]
-    node = packet["nodes"][0]
-    lines = [f"本机槽位 {node['used']}/{node['slots']}"]
-    for i in packet["instances"]:
-        row = next(r for r in node["profiles"] if r["id"] == i["key"])
-        suffix = ""
-        if row["position"]:
-            suffix = f" · 第 {row['position']} 位"
-        elif row["wake_at"]:
-            suffix = datetime.fromtimestamp(row["wake_at"]).strftime(" · %H:%M:%S 唤醒")
-        lines.append(f"{i['id'] + 1}  {i['name']}  {STATES[i['status']]}{suffix}")
-    return lines
 
 
 def stock_lines(farm):
@@ -145,12 +127,11 @@ def task_lines(plan):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="APAS 单实例控制台，账号队列仅在 Core 共享模式可用")
+    parser = argparse.ArgumentParser(description="APAS 单实例控制台")
     parser.add_argument(
         "command",
         choices=[
             "status",
-            "queue",
             "farm",
             "stock",
             "logs",
@@ -170,8 +151,8 @@ def main(argv=None):
     parser.add_argument("--revision", help="set 使用此前查看的设置版本")
     parser.add_argument("--yes", action="store_true", help="确认保存观测设置")
     args = parser.parse_intermixed_args(argv)
-    if not args.shared and (args.command == "queue" or args.instance != 1):
-        parser.error("账号队列和切换实例仅适用于 --shared 模式")
+    if not args.shared and args.instance != 1:
+        parser.error("独立控制台仅支持单个 APAS 实例")
     index = args.instance - 1
     cmd = args.command
     if cmd in ("pause", "resume"):
@@ -215,10 +196,7 @@ def main(argv=None):
             view = packet["view"]
             farm = view["payload"].get("farm")
             if cmd == "status":
-                lines = [
-                    f"{i['id'] + 1}  {i['name']}  {STATES[i['status']]}  {i['currentTask']}"
-                    for i in packet["instances"]
-                ]
+                lines = [f"{view['name']}  {STATES[view['status']]}  {view['currentTask']}"]
                 if view["payload"].get("runtime"):
                     lines.extend(runtime_lines(view["payload"]["runtime"]))
                 if farm:
@@ -226,8 +204,6 @@ def main(argv=None):
                 emit(packet, lines)
             elif cmd == "tasks":
                 emit(view["schedule"], task_lines(view["schedule"]))
-            elif cmd == "queue":
-                emit(packet["nodes"], queue_lines(packet))
             elif cmd == "logs":
                 logs = view["logs"]
                 cursor = logs["cursor"]

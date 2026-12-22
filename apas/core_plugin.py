@@ -4,7 +4,8 @@ from autoscript import server
 from autoscript.hub import ConsoleHub, Snapshot
 
 from autoscript_core import AgentError
-from autoscript_core.agent.model import Profile, require
+from autoscript_core.agent.demo import ExampleGame
+from autoscript_core.agent.model import Observation, Profile, require
 from autoscript_host.sdk import Console, GamePlugin, Group
 
 from .console import device_views
@@ -12,7 +13,43 @@ from .demo import sample_farm
 from .observer import StaticInstance, from_file, project
 from .preferences import configure
 from .shared import factory_for
-from .tasks import ScheduledDemo
+
+
+class ScheduledDemo(ExampleGame):
+    """Only tick an APAS plan while holding this account's simulated slot."""
+
+    plan = None
+
+    def revision(self):
+        return self.plan.revision if self.plan else super().revision()
+
+    def observe(self, token):
+        if not self.plan:
+            return super().observe(token)
+        if token != self.token:
+            return Observation("unknown")
+        if self.release_at is not None:
+            if self.clock() < self.release_at:
+                return Observation("draining")
+            self.token = None
+            state = self.plan.status()
+            if state["next_run"] is None:
+                return Observation("stopped")
+            return Observation("released", state["next_run"], state["revision"])
+        self.plan.tick()
+        state = self.plan.status()
+        if state["next_run"] is None:
+            self.token = None
+            return Observation("stopped")
+        if state["phase"] == "waiting":
+            return Observation("idle", state["next_run"], state["revision"])
+        return Observation("busy", detail="执行模拟家园巡检")
+
+    def request_yield(self, token, reason):
+        if self.plan:
+            # All synthetic inspections finish within observe(). No in-flight action remains.
+            self.busy_until = self.clock()
+        super().request_yield(token, reason)
 
 
 def demo(clock):
@@ -153,11 +190,21 @@ def console(hub, index, *, readonly=False, legacy_sections=True):
 
 def make_hub(node, keys, views, demo, settings, *, explicit_preview=False):
     views = views or [node.drivers[k].instance for k in keys]
+    bindings = None
     if node is not None:
         by_key = {view.key: view for view in views}
+        bindings = {k: p.account for k, p in node.profiles.items() if p.game == "apas"}
+        require(len(views) == len(keys) and set(by_key) == set(keys) == set(bindings),
+                "APAS 实例与宿主不匹配")
         views = [by_key[k] for k in keys]
-    return configure(ConsoleHub(views, node=node, demo=demo, shared=True), settings,
-                     explicit_preview=explicit_preview)
+    hub = ConsoleHub(views, demo=demo, shared=True)
+    configure(hub, settings, explicit_preview=explicit_preview,
+              observing=explicit_preview and node is None, bindings=bindings,
+              clock=node.clock if node is not None else None)
+    if demo and node is not None:
+        for channel in hub.channels:
+            node.drivers[channel.instance.key].plan = channel.plan
+    return hub
 
 
 def bind(node, keys, views, demo, settings):

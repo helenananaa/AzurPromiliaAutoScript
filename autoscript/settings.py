@@ -9,9 +9,7 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from .agent.model import AgentError
-from .agent.state import atomic_json, lease
-from .files import ConsoleError, check, read_json
+from .files import ConsoleError, LeaseError, atomic_json, check, lease, read_json
 
 
 @dataclass(frozen=True)
@@ -180,7 +178,7 @@ class SettingsStore:
                     current = self._read()
                     check(current == self._saved, "配置文件已被其他服务更新，请重启后核对")
                     atomic_json(self.path, {"schema": "apas.preferences/v1", "values": updated})
-            except (OSError, AgentError):
+            except (OSError, LeaseError):
                 raise ConsoleError("保存失败，请检查目录权限或其他服务占用") from None
             self._saved = updated
         self.values = updated

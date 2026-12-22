@@ -5,14 +5,17 @@ import json
 import time
 
 import pytest
-from apas.mumu import MuMuDriver, make_node
+
+pytest.importorskip("autoscript_core")
+from apas.mumu import MuMuDriver, SessionGuard
+from autoscript.files import LeaseError
 from apas.shared import ManagedSlot, factory_for
 from .test_mumu import vm as vm  # noqa: PLC0414
 
-from autoscript.agent.model import AgentError, Policy, Profile
-from autoscript.agent.state import Journal
-from autoscript.agent.node import LocalAgent
-from autoscript.agent.demo import Clock, ExampleGame
+from autoscript_core.agent.model import AgentError, Policy, Profile
+from autoscript_core.agent.state import Journal
+from autoscript_core.agent.node import LocalAgent
+from autoscript_core.agent.demo import Clock, ExampleGame
 
 
 def setup_slot(vm, tmp_path):
@@ -54,16 +57,16 @@ def test_repeat_after_verified_exit_and_native_lock(vm, tmp_path):
             first = slot.driver
             assert first.worker.is_alive()
             assert not other.starts
-            with pytest.raises(AgentError), make_node(first).open():
+            with pytest.raises(LeaseError), SessionGuard(first).own():
                 pytest.fail("duplicated by standalone supervisor")
-            assert slot.legacy.journal.read()["records"]["mumu-3"]["token"] == first.token
+            assert slot.session.token == first.token
             node.clock.now += 11
             node.tick()
             assert first.finished.wait(4)
             first.worker.join(2)
             assert not other.starts and not vm.on
             node.tick()
-            assert other.starts and not slot.legacy.journal.read()["records"]["mumu-3"]["token"]
+            assert other.starts and not slot.session.token
             node.clock.now += 6
             node.tick()
             node.clock.now += 3
@@ -100,7 +103,7 @@ def test_no_handoff_after_receipt_replacement(vm, tmp_path):
         proof.write_text(json.dumps(data), encoding="utf8")
         node.tick()
         assert node.used == 1 and not other.starts and node.records["mumu-3"].phase == "blocked"
-        assert slot.legacy.journal.read()["records"]["mumu-3"]["token"] == slot.driver.token
+        assert slot.session.token == slot.driver.token
 
 
 def test_foreign_vm_cannot_be_started_or_stopped(vm, tmp_path):

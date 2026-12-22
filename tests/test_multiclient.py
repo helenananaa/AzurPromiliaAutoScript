@@ -13,11 +13,10 @@ from fastapi.testclient import TestClient
 
 from apas.cli import main
 from apas.console import device_views
-from .home_fixtures import mixed
+from .home_fixtures import home
 from apas.preferences import configure
 from apas.tui.app import ConsoleTUI
 from apas.tui.widgets.config_modal import ConfigModal
-from autoscript.agent.runtime import background
 from autoscript.client import Client
 from autoscript.files import ConsoleError
 from autoscript.hub import ConsoleHub
@@ -37,22 +36,22 @@ def commit(hub, index, revision, *items):
     return hub.config(index, {"revision": revision, "changes": list(items)})
 
 
-def demo(tmp_path):
-    instances, _ = mixed(tmp_path)
-    return configure(ConsoleHub(instances, demo=True), tmp_path / "settings")
+def demo(tmp_path, variant=0):
+    return configure(ConsoleHub([home(variant=variant)], demo=True), tmp_path / "settings")
 
 
 def test_instance_settings_persistence_and_conflict(tmp_path):
     hub = demo(tmp_path)
     old = hub.config(0)["revision"]
-    other = hub.config(1)["revision"]
+    second = demo(tmp_path, 1)
+    other = second.config(0)["revision"]
     packet = hub.read(0)
     commit(hub, 0, old, edit(SHOW, False), edit(LOW, "5"), edit(ORDER, "few"))
     after = hub.read(0)
     assert after["view"]["revision"] != packet["view"]["revision"]
     assert after["view"]["config_revision"] != old
     assert after["view"]["logs"]["entries"][-1]["text"] == "观测设置已保存"
-    assert hub.config(1)["revision"] == other
+    assert second.config(0)["revision"] == other
     with pytest.raises(ConsoleError):
         commit(hub, 0, old, edit(SHOW, True))
     with pytest.raises(ConsoleError):
@@ -62,7 +61,7 @@ def test_instance_settings_persistence_and_conflict(tmp_path):
     reopened = demo(tmp_path)
     data = reopened.read(0)["view"]["payload"]["farm"]
     assert not data["show_empty"] and data["stock"][0]["low"] and data["stock"][0]["quantity"] == 3
-    assert reopened.read(1)["view"]["payload"]["farm"]["show_empty"]
+    assert demo(tmp_path, 1).read(0)["view"]["payload"]["farm"]["show_empty"]
     commit(reopened, 0, reopened.config(0)["revision"], edit(SHOW, True))
     with pytest.raises(ConsoleError):
         commit(hub, 0, hub.config(0)["revision"], edit(LOW, "10"))
@@ -90,11 +89,13 @@ def test_validation_is_atomic(tmp_path, invalid):
 
 def test_device_binding_and_config_storage(tmp_path):
     a, b = device_views(["A=private-one", "B=private-two"], "adb")
-    hub = configure(ConsoleHub([a, b]), tmp_path)
+    hub = configure(ConsoleHub([a]), tmp_path)
+    configure(ConsoleHub([b]), tmp_path)
     commit(hub, 0, hub.config(0)["revision"], edit(INTERVAL, "5"))
     assert a.interval() == 5 and b.interval() == 2
     b2, a2 = device_views(["b=private-two", "a=private-one"], "adb")
-    configure(ConsoleHub([b2, a2]), tmp_path)
+    configure(ConsoleHub([b2]), tmp_path)
+    configure(ConsoleHub([a2]), tmp_path)
     assert a2.interval() == 5 and b2.interval() == 2
     (file,) = tmp_path.glob("*.json")
     assert "private" not in file.read_text("utf8") and "private" not in json.dumps(hub.read(0))
@@ -104,8 +105,7 @@ def test_device_binding_and_config_storage(tmp_path):
 
 
 def test_api_save_guard(tmp_path):
-    instances, _ = mixed(tmp_path, single=True)
-    hub = configure(ConsoleHub(instances, demo=True), tmp_path / "settings")
+    hub = demo(tmp_path)
     headers = {"x-console-client": "1"}
     with TestClient(
         create_app(hub, 25560, dist=None), base_url="http://127.0.0.1:25560", headers=headers
@@ -139,9 +139,7 @@ def port(tmp_path):
         sock = stack.enter_context(socket.socket())
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        instances, node = mixed(tmp_path, single=True)
-        hub = configure(ConsoleHub(instances, node=node, demo=True))
-        stack.enter_context(background(node, demo=True))
+        hub = configure(ConsoleHub([home()], demo=True), clock=time.time)
         server = uvicorn.Server(
             uvicorn.Config(
                 create_app(hub, port, dist=None),
@@ -228,8 +226,8 @@ def test_tui(port):
             await pilot.press("escape", "2")
             await pilot.pause(0.3)
             assert app.query_one(DataTable).row_count == 24
-            assert not app.query_one("#btn-history").display
-            assert not app.query_one("#instance-list").display
+            assert not app.query("#btn-history")
+            assert not app.query("#instance-list")
             await pilot.press("b", "escape", "h", "1")
             await pilot.pause(0.4)
             await pilot.press("e")
